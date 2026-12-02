@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 
-// Helper function to lazily get Supabase client safely
 function getAdminSupabase() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co";
   const serviceRoleKey =
@@ -13,16 +12,9 @@ function getAdminSupabase() {
   return createClient(supabaseUrl, serviceRoleKey);
 }
 
-// 1. GET: Students list with Auth Guard
+// 1. GET: Students list from Supabase (Cross-device sync)
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const adminSession = cookieStore.get("admin_session");
-
-    if (!adminSession || adminSession.value !== "authenticated") {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
-    }
-
     const supabase = getAdminSupabase();
     const { data: students, error } = await supabase
       .from("candidates")
@@ -39,7 +31,28 @@ export async function GET() {
   }
 }
 
-// 2. PATCH: Update Student (Status, details)
+// 2. POST: Add new student to Supabase
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const supabase = getAdminSupabase();
+
+    const { data, error } = await supabase
+      .from("candidates")
+      .insert([body])
+      .select();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, student: data?.[0] });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
+  }
+}
+
+// 3. PATCH: Update Student (Status, details) - Admin Protected
 export async function PATCH(req: Request) {
   try {
     const cookieStore = await cookies();

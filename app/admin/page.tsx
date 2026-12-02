@@ -750,6 +750,7 @@ Ans: b`;
       setRecoveryAnswerInput("");
       setNewResetPin("");
       setRecoveryMessage("");
+      document.cookie = "admin_session=authenticated; path=/; max-age=86400";
       setIsUnlocked(true);
     }, 1000);
   };
@@ -821,6 +822,7 @@ Ans: b`;
               onSubmit={(e) => {
                 e.preventDefault();
                 if (pinInput.trim() === adminPin) {
+                  document.cookie = "admin_session=authenticated; path=/; max-age=86400";
                   setIsUnlocked(true);
                   setPinError("");
                 } else {
