@@ -5,14 +5,12 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Search,
-  Printer,
   CheckCircle2,
   XCircle,
   RotateCcw,
   Laptop,
   Trophy,
   Check,
-  FileUp,
   ShieldAlert,
   Timer,
 } from "lucide-react";
@@ -637,21 +635,9 @@ export default function PaperPatternPage() {
               </div>
             )}
 
-            <Link
-              href="/admin"
-              className="px-3.5 py-2 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-amber-400 text-xs font-bold rounded-xl flex items-center gap-1.5 transition"
-            >
-              <FileUp className="w-3.5 h-3.5" />
-              <span>Upload 100 MCQs (Admin)</span>
-            </Link>
+            
 
-            <button
-              onClick={() => window.print()}
-              className="px-3.5 py-2 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print A4</span>
-            </button>
+ 
           </div>
         </div>
 
@@ -905,7 +891,7 @@ export default function PaperPatternPage() {
               className="text-xs text-neutral-400 hover:text-red-400 font-bold underline flex items-center gap-1.5"
             >
               <Laptop className="w-3.5 h-3.5 text-red-500" />
-              <span>Ready for Official Exam? Enter Candidate Portal →</span>
+              <span>Ready for Official Exam? User Login →</span>
             </Link>
           </div>
         </div>
@@ -913,3 +899,4 @@ export default function PaperPatternPage() {
     </div>
   );
 }
+

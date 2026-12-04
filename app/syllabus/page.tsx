@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { jsPDF } from "jspdf";
 import { siteContent, CompetitionCategory } from "@/data/content";
 import {
   Brain,
@@ -14,7 +15,6 @@ import {
   Info,
   Edit3,
   GraduationCap,
-  Printer,
 } from "lucide-react";
 
 const GRADES = [
@@ -141,32 +141,61 @@ export default function SyllabusPage() {
         ? "Drawing sheets will be supplied by Secretariat. Students must bring their own colors and pencil kit."
         : "Paper will be conducted exclusively in English. 30 MCQs with 15 minutes test duration.";
 
-    const content = [
-      "MINDMORY — Where Memories Whisper Loud",
-      `OFFICIAL CONTEST SYLLABUS (2026–2027)`,
-      "================================================================",
-      `Discipline: ${currentCategory.name}`,
-      `Grade: ${selectedGrade}`,
-      `Curriculum Title: ${currentGradeDetail.title}`,
-      "",
-      "PRESCRIBED TOPICS & GUIDELINES:",
-      ...currentGradeDetail.topics.map((t, idx) => `${idx + 1}. ${t}`),
-      "",
-      "OFFICIAL EXAMINATION NOTICE:",
-      notice,
-      "",
-      "MINDMORY Central Examination Directorate • Karachi, Sindh, Pakistan",
-    ].join("\n");
+    const doc = new jsPDF();
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.text("MINDMORY — Where Memories Whisper Loud", 15, 20);
 
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `MINDMORY-Syllabus-${currentCategory.id}-${selectedGrade.replace(/[^a-zA-Z0-9]/g, "-")}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    doc.setFontSize(12);
+    doc.text("OFFICIAL CONTEST SYLLABUS (2026–2027)", 15, 28);
+    doc.line(15, 32, 195, 32);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(11);
+    doc.text(`Discipline: ${currentCategory.name}`, 15, 42);
+    doc.text(`Grade: ${selectedGrade}`, 15, 49);
+
+    const titleLines = doc.splitTextToSize(
+      `Curriculum Title: ${currentGradeDetail.title}`,
+      180
+    );
+    doc.text(titleLines, 15, 56);
+
+    let y = 56 + titleLines.length * 7 + 6;
+    doc.setFont("helvetica", "bold");
+    doc.text("PRESCRIBED TOPICS & GUIDELINES:", 15, y);
+    y += 8;
+
+    doc.setFont("helvetica", "normal");
+    currentGradeDetail.topics.forEach((t, idx) => {
+      const lines = doc.splitTextToSize(`${idx + 1}. ${t}`, 180);
+      doc.text(lines, 15, y);
+      y += lines.length * 6 + 3;
+    });
+
+    y += 5;
+    doc.setFont("helvetica", "bold");
+    doc.text("OFFICIAL EXAMINATION NOTICE:", 15, y);
+    y += 7;
+
+    doc.setFont("helvetica", "normal");
+    const noticeLines = doc.splitTextToSize(notice, 180);
+    doc.text(noticeLines, 15, y);
+    y += noticeLines.length * 6 + 10;
+
+    doc.setFontSize(9);
+    doc.text(
+      "MINDMORY Central Examination Directorate • Karachi, Sindh, Pakistan",
+      15,
+      y
+    );
+
+    doc.save(
+      `MINDMORY-Syllabus-${currentCategory.id}-${selectedGrade.replace(
+        /[^a-zA-Z0-9]/g,
+        "-"
+      )}.pdf`
+    );
 
     setSyllabusDownloaded(true);
     setTimeout(() => setSyllabusDownloaded(false), 3000);
@@ -412,10 +441,10 @@ export default function SyllabusPage() {
           </div>
         </div>
 
-        {/* DIRECT DOWNLOAD & PRINT ACTIONS */}
+        {/* DIRECT PDF DOWNLOAD ACTION */}
         <div className="pt-6 text-center space-y-4">
           <p className="text-xs text-neutral-400">
-            Download or print the prescribed syllabus directly for your school notice board:
+            Download the prescribed syllabus as PDF directly for your school notice board:
           </p>
           <div className="flex justify-center gap-3 flex-wrap">
             <button
@@ -426,18 +455,9 @@ export default function SyllabusPage() {
               <Download className="w-4 h-4" />
               <span>
                 {syllabusDownloaded
-                  ? `Downloaded ${selectedGrade} Syllabus!`
-                  : `Download ${selectedGrade} Syllabus`}
+                  ? `Downloaded ${selectedGrade} PDF!`
+                  : `Download ${selectedGrade} Syllabus (PDF)`}
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-700 font-bold px-6 py-3.5 rounded-xl transition text-sm cursor-pointer"
-            >
-              <Printer className="w-4 h-4 text-amber-400" />
-              <span>Print / Save PDF</span>
             </button>
 
             <Link

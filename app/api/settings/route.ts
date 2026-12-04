@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import fs from "fs";
-import path from "path";
+import { createClient } from "@supabase/supabase-js";
 
-const dataFilePath = path.join(process.cwd(), "data", "settings.json");
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 const defaultSettings = {
   deadline: "30 November 2026",
@@ -16,33 +18,53 @@ const defaultSettings = {
   iban: "PK00MEZN0001234567890123",
   sheetUrl: "https://docs.google.com/spreadsheets/",
   subscribersSheetUrl: "https://docs.google.com/spreadsheets/",
-  masterPin: "2026"
+  masterPin: "2026",
 };
 
-function getSettings() {
+async function getMainSettings() {
   try {
-    if (!fs.existsSync(dataFilePath)) return defaultSettings;
-    return JSON.parse(fs.readFileSync(dataFilePath, "utf8"));
+    const { data, error } = await supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", "main_settings")
+      .single();
+
+    if (error || !data?.value) return defaultSettings;
+    return { ...defaultSettings, ...data.value };
   } catch {
     return defaultSettings;
   }
 }
 
-// 1. GET: Public dynamic settings without caching
+// 1. GET: Public dynamic settings OR specific key (e.g. ?key=custom_papers)
 export async function GET(req: Request) {
-  const settings = getSettings();
+  const { searchParams } = new URL(req.url);
+  const key = searchParams.get("key");
+
+  if (key) {
+    const { data, error } = await supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", key)
+      .single();
+
+    if (error) return NextResponse.json({ value: null });
+    return NextResponse.json({ value: data?.value ?? null });
+  }
+
+  const settings = await getMainSettings();
   const { masterPin, ...publicSettings } = settings;
 
   return NextResponse.json(publicSettings, {
     headers: {
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-      "Pragma": "no-cache",
-      "Expires": "0",
+      Pragma: "no-cache",
+      Expires: "0",
     },
   });
 }
 
-// 2. POST: Settings update aur save karta hai
+// 2. POST: Settings, PIN, aur Custom Papers ko Supabase mein save karta hai
 export async function POST(req: Request) {
   try {
     const cookieStore = await cookies();
@@ -53,11 +75,32 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const current = getSettings();
+
+    // Generic key-value save (e.g., custom_papers)
+    if (body.key) {
+      const { error } = await supabase
+        .from("site_settings")
+        .upsert(
+          { key: body.key, value: body.value, updated_at: new Date().toISOString() },
+          { onConflict: "key" }
+        );
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true });
+    }
+
+    const current = await getMainSettings();
 
     if (body.action === "change_pin") {
-      current.masterPin = String(body.newPin);
-      fs.writeFileSync(dataFilePath, JSON.stringify(current, null, 2), "utf8");
+      const updated = { ...current, masterPin: String(body.newPin) };
+      const { error } = await supabase
+        .from("site_settings")
+        .upsert(
+          { key: "main_settings", value: updated, updated_at: new Date().toISOString() },
+          { onConflict: "key" }
+        );
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json({ success: true });
     }
 
@@ -76,7 +119,14 @@ export async function POST(req: Request) {
         subscribersSheetUrl: body.subscribersSheetUrl ?? current.subscribersSheetUrl,
       };
 
-      fs.writeFileSync(dataFilePath, JSON.stringify(updated, null, 2), "utf8");
+      const { error } = await supabase
+        .from("site_settings")
+        .upsert(
+          { key: "main_settings", value: updated, updated_at: new Date().toISOString() },
+          { onConflict: "key" }
+        );
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json({ success: true, data: updated });
     }
 

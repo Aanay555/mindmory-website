@@ -11,7 +11,6 @@ import {
   Phone,
   Mail,
   User,
-  Printer,
   PlusCircle,
   MessageCircle,
   Upload,
@@ -23,6 +22,7 @@ import {
 
 export default function RegisterPage() {
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [issuedRollNo, setIssuedRollNo] = useState("");
   const [whatsappHelpline, setWhatsappHelpline] = useState("923333400000");
   const [feeAmount, setFeeAmount] = useState(1100);
@@ -102,40 +102,73 @@ export default function RegisterPage() {
     setIssuedRollNo("");
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
 
     let allStudents: any[] = [];
     try {
+      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.students)) allStudents = data.students;
+      }
+    } catch {}
+
+    try {
       const stored = localStorage.getItem("mindmory_students");
-      if (stored) allStudents = JSON.parse(stored);
+      if (stored) {
+        const local = JSON.parse(stored);
+        if (Array.isArray(local)) allStudents = [...allStudents, ...local];
+      }
     } catch {}
 
     let maxNum = 1100;
-    if (Array.isArray(allStudents) && allStudents.length > 0) {
-      allStudents.forEach((st: any) => {
-        const m = st.rollNo?.match(/MM-2026-(\d+)/);
-        if (m) {
-          const n = parseInt(m[1], 10);
-          if (n > maxNum) maxNum = n;
-        }
-      });
-    }
+    allStudents.forEach((st: any) => {
+      const rNo = st.rollNo || st.roll_no || "";
+      const m = rNo.match(/MM-2026-(\d+)/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
 
     const nextRollNumber = `MM-2026-${maxNum + 1}`;
     const fullSchoolWhatsApp = `${formData.countryCode} ${formData.schoolPhone.trim()}`;
 
-    const newStudentProfile = {
-      id: "std_" + Date.now(),
-      rollNo: nextRollNumber,
+    const dbPayload = {
+      roll_no: nextRollNumber,
       name: formData.candidateName.trim(),
-      fatherName: formData.fatherName.trim(),
+      father_name: formData.fatherName.trim(),
       grade: formData.grade,
       category: formData.discipline,
       school: formData.schoolName.trim(),
       phone: fullSchoolWhatsApp,
       email: formData.schoolEmail.trim(),
       city: formData.city.trim(),
+      payment_status: "Pending",
+    };
+
+    try {
+      await fetch("/api/admin/students", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dbPayload),
+      });
+    } catch {}
+
+    const newStudentProfile = {
+      id: "std_" + Date.now(),
+      rollNo: nextRollNumber,
+      name: dbPayload.name,
+      fatherName: dbPayload.father_name,
+      grade: dbPayload.grade,
+      category: dbPayload.category,
+      school: dbPayload.school,
+      phone: dbPayload.phone,
+      email: dbPayload.email,
+      city: dbPayload.city,
       depositSlipName: depositSlipName || "Not Uploaded",
       depositSlipData: depositSlipData || null,
       payment_status: "Pending",
@@ -144,14 +177,15 @@ export default function RegisterPage() {
       registrationDate: new Date().toLocaleDateString(),
     };
 
-    allStudents.push(newStudentProfile);
-
     try {
-      localStorage.setItem("mindmory_students", JSON.stringify(allStudents));
+      const existing = JSON.parse(localStorage.getItem("mindmory_students") || "[]");
+      existing.push(newStudentProfile);
+      localStorage.setItem("mindmory_students", JSON.stringify(existing));
     } catch {}
 
     setIssuedRollNo(nextRollNumber);
     setSubmitted(true);
+    setIsSubmitting(false);
   };
 
   const waMessage = `Hello MINDMORY Secretariat, our institution has registered a candidate:
@@ -196,7 +230,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
       </section>
 
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
-        {/* IKLC / HRCA STYLE OFFICIAL REGISTRATION FORM PDF DOWNLOAD CARD */}
+        {/* OFFICIAL REGISTRATION FORM PDF DOWNLOAD CARD */}
         <div className="bg-gradient-to-r from-neutral-950 via-neutral-950 to-red-950/30 border border-neutral-800 rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-left shadow-xl">
           <div className="space-y-1">
             <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
@@ -247,14 +281,6 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     </h3>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 py-1.5 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print Slip</span>
-                </button>
               </div>
 
               {/* SLIP CARD */}
@@ -333,7 +359,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     className="inline-flex items-center gap-2 px-4 py-2.5 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-200 rounded-xl text-xs font-bold transition"
                   >
                     <Laptop className="w-4 h-4 text-red-500" />
-                    <span>Go to Candidate Portal</span>
+                    <span>Go to User Login</span>
                   </Link>
                 </div>
               </div>
@@ -535,10 +561,11 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
 
               <button
                 type="submit"
-                className="w-full py-3.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30 flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30 flex items-center justify-center gap-2"
               >
                 <UserCheck className="w-4 h-4" />
-                <span>Confirm &amp; Generate Candidate Roll Number</span>
+                <span>{isSubmitting ? "Saving to Database..." : "Confirm & Generate Candidate Roll Number"}</span>
               </button>
             </form>
           )}

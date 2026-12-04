@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import {
   Menu,
   X,
-  ShieldCheck,
   Home,
   Info,
   BookOpen,
@@ -125,7 +124,7 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
         <NavbarBrandLogo onClick={() => setMobileOpen(false)} />
 
-        {/* DESKTOP MENU (Sirf Laptop/Desktop par dikhega) */}
+        {/* DESKTOP MENU */}
         <nav className="hidden xl:flex items-center gap-1 text-xs font-bold">
           {MAIN_PAGES.map((item) => {
             const active = isLinkActive(item.href);
@@ -155,7 +154,7 @@ export default function Navbar() {
             }`}
           >
             <Laptop className="w-3.5 h-3.5 text-red-500" />
-            <span>Candidate Desk</span>
+            <span>User Login</span>
           </Link>
 
           <Link
@@ -170,7 +169,7 @@ export default function Navbar() {
           </Link>
         </nav>
 
-        {/* MOBILE / TABLET HAMBURGER BUTTON (Phone par sirf yeh button dikhega) */}
+        {/* MOBILE / TABLET HAMBURGER BUTTON */}
         <button
           type="button"
           aria-label="Toggle Navigation Menu"
@@ -192,7 +191,7 @@ export default function Navbar() {
         </button>
       </div>
 
-      {/* MOBILE DRAWER MENU (Har Page Highlight + Browser URL Navigation) */}
+      {/* MOBILE DRAWER MENU */}
       {mobileOpen && (
         <div className="xl:hidden bg-neutral-950 border-t border-neutral-800 mt-2.5 pt-3 pb-5 px-1 space-y-3 max-h-[85vh] overflow-y-auto">
           <div className="flex items-center justify-between px-2">
@@ -255,7 +254,7 @@ export default function Navbar() {
             })}
           </nav>
 
-          {/* Candidate Desk & Registration Buttons */}
+          {/* User Login & Registration Buttons */}
           <div className="pt-2.5 border-t border-neutral-800 grid grid-cols-2 gap-2.5">
             <Link
               href="/student-login"
@@ -267,7 +266,7 @@ export default function Navbar() {
               }`}
             >
               <Laptop className="w-4 h-4" />
-              <span>Candidate Desk</span>
+              <span>User Login</span>
             </Link>
 
             <Link
@@ -283,22 +282,6 @@ export default function Navbar() {
               <span>Register</span>
             </Link>
           </div>
-
-          <Link
-            href="/admin"
-            onClick={() => setMobileOpen(false)}
-            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-between border transition ${
-              isLinkActive("/admin")
-                ? "bg-red-600/20 border-red-500 text-white"
-                : "bg-black border-neutral-800 text-neutral-300 hover:text-white"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-red-500" />
-              <span>Admin Login</span>
-            </div>
-            <span className="text-[10px] font-mono text-neutral-400">/admin</span>
-          </Link>
         </div>
       )}
     </header>
