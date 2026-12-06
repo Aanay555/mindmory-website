@@ -8,7 +8,6 @@ import {
   Calendar,
   Coins,
   Phone,
-  ArrowRight,
   Sparkles,
   Plus,
   FileText,
@@ -160,7 +159,7 @@ export default function HomePage() {
       if (data.whatsapp) setWhatsapp(String(data.whatsapp).replace(/[^0-9]/g, ""));
     };
 
-    fetch("/api/settings")
+    fetch("/api/settings", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => applySettings(data))
       .catch(() => {
@@ -170,36 +169,60 @@ export default function HomePage() {
         } catch {}
       });
 
-    try {
-      const stored = localStorage.getItem("mindmory_disciplines");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const sanitized = parsed.map((d: Discipline) =>
-            d.id === "gk"
-              ? {
-                  ...d,
-                  extraNotice:
-                    "Paper will be conducted exclusively in English. 30 MCQs with 15 minutes test duration.",
-                }
-              : d
-          );
-          const hasGk = sanitized.some((d: Discipline) => d.id === "gk");
-          const hasArt = sanitized.some((d: Discipline) => d.id === "art");
+    const consolidateDisciplines = (list: Discipline[]) => {
+      const sanitized = list.map((d: Discipline) =>
+        d.id === "gk"
+          ? {
+              ...d,
+              extraNotice:
+                "Paper will be conducted exclusively in English. 30 MCQs with 15 minutes test duration.",
+            }
+          : d
+      );
+      const hasGk = sanitized.some((d: Discipline) => d.id === "gk");
+      const hasArt = sanitized.some((d: Discipline) => d.id === "art");
 
-          const consolidated = [...sanitized];
-          if (!hasGk) consolidated.unshift(defaultDisciplines[0]);
-          if (!hasArt) {
-            const gkIndex = consolidated.findIndex((d: Discipline) => d.id === "gk");
-            consolidated.splice(Math.max(gkIndex, 0) + 1, 0, defaultDisciplines[1]);
-          }
+      const consolidated = [...sanitized];
+      if (!hasGk) consolidated.unshift(defaultDisciplines[0]);
+      if (!hasArt) {
+        const gkIndex = consolidated.findIndex((d: Discipline) => d.id === "gk");
+        consolidated.splice(Math.max(gkIndex, 0) + 1, 0, defaultDisciplines[1]);
+      }
+      return consolidated;
+    };
 
-          setDisciplines(consolidated);
+    fetch("/api/settings?key=disciplines", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.value) && data.value.length > 0) {
+          setDisciplines(consolidateDisciplines(data.value));
           return;
         }
-      }
-    } catch {}
-    setDisciplines(defaultDisciplines);
+        try {
+          const stored = localStorage.getItem("mindmory_disciplines");
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setDisciplines(consolidateDisciplines(parsed));
+              return;
+            }
+          }
+        } catch {}
+        setDisciplines(defaultDisciplines);
+      })
+      .catch(() => {
+        try {
+          const stored = localStorage.getItem("mindmory_disciplines");
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setDisciplines(consolidateDisciplines(parsed));
+              return;
+            }
+          }
+        } catch {}
+        setDisciplines(defaultDisciplines);
+      });
   }, []);
 
   const handleAutoFill = () => {
@@ -322,20 +345,12 @@ export default function HomePage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                href="/register"
-                className="px-7 py-3.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl text-xs sm:text-sm uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(220,38,38,0.5)] cursor-pointer"
-              >
-                <span>Register Candidate Now</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-
               <button
                 type="button"
                 onClick={() => setShowTestModal(true)}
-                className="px-6 py-3.5 bg-neutral-900 hover:bg-neutral-850 border border-red-900/60 hover:border-red-600 text-white font-bold rounded-2xl text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                className="px-7 py-3.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl text-xs sm:text-sm uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(220,38,38,0.5)] cursor-pointer"
               >
-                <Laptop className="w-4 h-4 text-red-500 animate-pulse" />
+                <Laptop className="w-4 h-4 animate-pulse" />
                 <span>Take Online Test</span>
               </button>
 
@@ -425,39 +440,26 @@ export default function HomePage() {
                   </span>
                 </div>
 
-
                 <div className="bg-black/80 border border-neutral-850 p-3.5 rounded-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <Phone className="w-4 h-4 text-green-500 shrink-0" />
-                <div className="min-w-0">
-                  <span className="text-[10px] text-neutral-500 block uppercase">Secretariat Helpline</span>
-                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-neutral-900 border border-neutral-700 text-amber-400">
-                      🇵🇰 +{whatsapp.slice(0, 2)}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-green-400">
-                      {whatsapp.slice(2, 5)} {whatsapp.slice(5)}
-                    </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Phone className="w-4 h-4 text-green-500 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-neutral-500 block uppercase">Secretariat Helpline</span>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-neutral-900 border border-neutral-700 text-amber-400">
+                          🇵🇰 +{whatsapp.slice(0, 2)}
+                        </span>
+                        <span className="text-xs font-mono font-bold text-green-400">
+                          {whatsapp.slice(2, 5)} {whatsapp.slice(5)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <Link
-                href="/contact"
-                className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline shrink-0"
-              >
-                Secretariat Desk
-              </Link>
-            </div>
-
-
-
-                <div className="pt-1">
                   <Link
-                    href="/register"
-                    className="w-full py-2.5 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 hover:border-red-600 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-2"
+                    href="/contact"
+                    className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline shrink-0"
                   >
-                    <span>Begin Online Enrollment</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-red-500" />
+                    Secretariat Desk
                   </Link>
                 </div>
               </div>
@@ -512,37 +514,28 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 3. CANDIDATE DESK BANNER */}
+      {/* 3. MODEL PAPERS & PREPARATION DESK BANNER */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-neutral-900">
         <div className="bg-gradient-to-r from-neutral-950 via-neutral-950 to-red-950/40 border border-neutral-850 hover:border-red-900/60 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-xl">
           <div className="space-y-2 max-w-2xl text-left">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
               <span className="text-[10px] font-mono text-red-400 font-bold uppercase tracking-widest">
-                LIVE DIGITAL TESTING PORTAL
+                MODEL PAPERS &amp; PREPARATION TERMINAL
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white">
-              Online Candidate Examination &amp; Mock Test Portal
+              Official Grade 1 to 10 Model Papers &amp; Mock Practice
             </h2>
             <p className="text-xs text-neutral-300 leading-relaxed">
-              Registered school candidates can enter their official Roll Number to open the candidate desk and start the computerized paper, or practice with the Grade 1 to 10 model tests.
+              Prepare thoroughly for your registered competition discipline with our official Grade 1 to Grade 10 / O Levels interactive English model tests.
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowTestModal(true)}
-              className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-600/30 cursor-pointer"
-            >
-              <PlayCircle className="w-4 h-4" />
-              <span>Start Online Test</span>
-            </button>
-
             <Link
               href="/paper-pattern"
-              className="px-5 py-3 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-200 hover:text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition"
+              className="px-6 py-3 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-200 hover:text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition"
             >
               <FileText className="w-4 h-4 text-red-400" />
               <span>Practice Model Papers</span>
@@ -752,13 +745,6 @@ export default function HomePage() {
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/register"
-              className="px-7 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-full text-xs sm:text-sm transition inline-flex items-center gap-2 shadow-lg shadow-red-600/30"
-            >
-              <span>School Registration Portal</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
               href="/downloads"
               className="px-6 py-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white font-bold rounded-full text-xs sm:text-sm transition inline-flex items-center gap-2"
             >
@@ -782,7 +768,7 @@ export default function HomePage() {
             Subscribe to Contest Gazettes &amp; Schedules
           </h2>
           <p className="text-xs sm:text-sm text-neutral-400 max-w-lg mx-auto mt-2 leading-relaxed">
-            Get instant circulars on syllabus amendments, printable sample papers, medal ceremonies, and roll number slip releases directly in your school inbox.
+            Get instant circulars on syllabus amendments, official sample papers, medal ceremonies, and roll number slip releases directly in your school inbox.
           </p>
 
           {newsletterSubscribed ? (
@@ -840,7 +826,7 @@ export default function HomePage() {
             </div>
 
             <p className="text-xs text-neutral-400">
-              Enter your assigned Roll Number to open the candidate desk, or leave it blank to practice with the model papers.
+              Enter your assigned Roll Number after logging in to open the candidate desk, or leave it blank to practice with the model papers.
             </p>
 
             <form
@@ -886,7 +872,7 @@ export default function HomePage() {
                 onClick={() => setShowTestModal(false)}
                 className="text-[11px] text-red-400 hover:text-red-300 font-semibold"
               >
-                Or view model papers and the printable version
+                Or view official model papers
               </Link>
             </div>
           </div>

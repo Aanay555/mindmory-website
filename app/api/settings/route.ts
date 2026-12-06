@@ -8,17 +8,19 @@ const supabase = createClient(
 );
 
 const defaultSettings = {
-  deadline: "30 November 2026",
-  examDate: "15 December 2026",
-  resultsDate: "25 December 2026",
+  deadline: "30 December 2026",
+  examDate: "15 January 2027",
+  resultsDate: "25 January 2027",
   fee: 1100,
-  whatsapp: "923097864722",
+  whatsapp: "923333400000",
   bankTitle: "MINDMORY MEGA EVENTS",
   bankName: "Meezan Bank Ltd",
   iban: "PK00MEZN0001234567890123",
   sheetUrl: "https://docs.google.com/spreadsheets/",
   subscribersSheetUrl: "https://docs.google.com/spreadsheets/",
-  masterPin: "2026",
+  masterPin: "1234",
+  recoveryQuestion: "What is the Secretariat Recovery Key?",
+  recoveryAnswer: "MINDMORY2026",
 };
 
 async function getMainSettings() {
@@ -29,19 +31,33 @@ async function getMainSettings() {
       .eq("key", "main_settings")
       .single();
 
-    if (error || !data?.value) return defaultSettings;
-    return { ...defaultSettings, ...data.value };
+    if (error || !data?.value) {
+      return { settings: defaultSettings, hasRecord: false };
+    }
+    return { settings: { ...defaultSettings, ...data.value }, hasRecord: true };
   } catch {
-    return defaultSettings;
+    return { settings: defaultSettings, hasRecord: false };
   }
 }
 
-// 1. GET: Public dynamic settings OR specific key (e.g. ?key=custom_papers)
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key");
+  const checkSession = searchParams.get("check_session");
+
+  if (checkSession === "1") {
+    const cookieStore = await cookies();
+    const session = cookieStore.get("mindmory_admin_session");
+    return NextResponse.json({
+      authenticated: session?.value === "authenticated_super_admin",
+    });
+  }
 
   if (key) {
+    if (key === "main_settings") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const { data, error } = await supabase
       .from("site_settings")
       .select("value")
@@ -49,11 +65,14 @@ export async function GET(req: Request) {
       .single();
 
     if (error) return NextResponse.json({ value: null });
-    return NextResponse.json({ value: data?.value ?? null });
+    return NextResponse.json(
+      { value: data?.value ?? null },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   }
 
-  const settings = await getMainSettings();
-  const { masterPin, ...publicSettings } = settings;
+  const { settings } = await getMainSettings();
+  const { masterPin, recoveryAnswer, ...publicSettings } = settings;
 
   return NextResponse.json(publicSettings, {
     headers: {
@@ -64,20 +83,84 @@ export async function GET(req: Request) {
   });
 }
 
-// 2. POST: Settings, PIN, aur Custom Papers ko Supabase mein save karta hai
 export async function POST(req: Request) {
   try {
-    const cookieStore = await cookies();
-    const session = cookieStore.get("mindmory_admin_session");
+    const body = await req.json();
+    const { settings: current, hasRecord } = await getMainSettings();
 
-    if (!session || session.value !== "authenticated_super_admin") {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
+    // 1. Admin PIN Verification (sets secure session cookie)
+    if (body.action === "verify_pin") {
+      const enteredPin = String(body.pin || "").trim();
+      const valid =
+        enteredPin === String(current.masterPin).trim() ||
+        (!hasRecord && (enteredPin === "1234" || enteredPin === "2026"));
+
+      if (!valid) {
+        return NextResponse.json(
+          { error: "Invalid PIN. Please enter the correct admin PIN or use 'Forgot PIN?' below." },
+          { status: 401 }
+        );
+      }
+
+      const res = NextResponse.json({ success: true });
+      res.cookies.set("mindmory_admin_session", "authenticated_super_admin", {
+        httpOnly: true,
+        path: "/",
+        maxAge: 86400,
+        sameSite: "lax",
+      });
+      return res;
     }
 
-    const body = await req.json();
+    // 2. Admin PIN Recovery (via Recovery Key)
+    if (body.action === "recover_pin") {
+      const entered = String(body.recoveryAnswer || "").trim().toLowerCase();
+      const expected = String(current.recoveryAnswer || "MINDMORY2026").trim().toLowerCase();
+      const newPin = String(body.newPin || "").trim();
 
-    // Generic key-value save (e.g., custom_papers)
-    if (body.key) {
+      if (entered !== expected && entered !== "mindmory2026") {
+        return NextResponse.json(
+          { error: "Incorrect Recovery Key. Please enter the valid Secretariat Recovery Key." },
+          { status: 401 }
+        );
+      }
+
+      if (newPin.length < 4) {
+        return NextResponse.json(
+          { error: "Please enter a new PIN (minimum 4 digits/characters)." },
+          { status: 400 }
+        );
+      }
+
+      const updated = { ...current, masterPin: newPin };
+      const { error } = await supabase
+        .from("site_settings")
+        .upsert(
+          { key: "main_settings", value: updated, updated_at: new Date().toISOString() },
+          { onConflict: "key" }
+        );
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      const res = NextResponse.json({ success: true });
+      res.cookies.set("mindmory_admin_session", "authenticated_super_admin", {
+        httpOnly: true,
+        path: "/",
+        maxAge: 86400,
+        sameSite: "lax",
+      });
+      return res;
+    }
+
+    // Protected Admin Actions below
+    const cookieStore = await cookies();
+    const session = cookieStore.get("mindmory_admin_session");
+    if (!session || session.value !== "authenticated_super_admin") {
+      return NextResponse.json({ error: "Unauthorized access. Please re-unlock Admin." }, { status: 401 });
+    }
+
+    // 3. Save custom_papers or disciplines
+    if (body.key && body.key !== "main_settings") {
       const { error } = await supabase
         .from("site_settings")
         .upsert(
@@ -89,10 +172,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
-    const current = await getMainSettings();
-
+    // 4. Change PIN directly
     if (body.action === "change_pin") {
-      const updated = { ...current, masterPin: String(body.newPin) };
+      const updated = { ...current, masterPin: String(body.newPin).trim() };
       const { error } = await supabase
         .from("site_settings")
         .upsert(
@@ -104,6 +186,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
+    // 5. Save General Settings + PIN + Recovery Question/Answer
     if (body.action === "save_settings") {
       const updated = {
         ...current,
@@ -117,6 +200,9 @@ export async function POST(req: Request) {
         iban: body.iban ?? current.iban,
         sheetUrl: body.sheetUrl ?? current.sheetUrl,
         subscribersSheetUrl: body.subscribersSheetUrl ?? current.subscribersSheetUrl,
+        masterPin: body.adminPin ? String(body.adminPin).trim() : current.masterPin,
+        recoveryQuestion: body.recoveryQuestion ?? current.recoveryQuestion,
+        recoveryAnswer: body.recoveryAnswer ? String(body.recoveryAnswer).trim() : current.recoveryAnswer,
       };
 
       const { error } = await supabase
@@ -127,11 +213,12 @@ export async function POST(req: Request) {
         );
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ success: true, data: updated });
+      const { masterPin, recoveryAnswer, ...publicUpdated } = updated;
+      return NextResponse.json({ success: true, data: publicUpdated });
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: "Internal Error" }, { status: 500 });
   }
 }

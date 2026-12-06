@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 
+const noCacheHeaders = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+
 // 1. GET: Admin Panel ke Master Result Sheet ke liye Supabase se sab completed results fetch karein
 export async function GET() {
   try {
@@ -13,7 +19,10 @@ export async function GET() {
 
     if (Array.isArray(studentsData)) {
       studentsData.forEach((st: any) => {
-        if (st.exam_status === "Completed" || st.obtained_marks !== null && st.obtained_marks !== undefined) {
+        if (
+          st.exam_status === "Completed" ||
+          (st.obtained_marks !== null && st.obtained_marks !== undefined)
+        ) {
           const total = Number(st.total_marks) || 5;
           const obtained = Number(st.obtained_marks) || 0;
           resultsList.push({
@@ -26,7 +35,7 @@ export async function GET() {
             score: obtained,
             total,
             scoreText: `${obtained}/${total}`,
-            percentage: st.percentage ?? Math.round((obtained / total) * 100),
+            percentage: st.percentage ?? Math.round((obtained / Math.max(total, 1)) * 100),
             status: "Completed",
             submittedAt: st.updated_at || st.created_at || new Date().toISOString(),
           });
@@ -42,6 +51,8 @@ export async function GET() {
     if (Array.isArray(candidatesData)) {
       candidatesData.forEach((cand: any) => {
         const rNo = cand.roll_no || cand.rollNo;
+        if (!rNo) return;
+
         const alreadyAdded = resultsList.some(
           (r) => String(r.rollNo).toUpperCase() === String(rNo).toUpperCase()
         );
@@ -63,7 +74,7 @@ export async function GET() {
             score: obtained,
             total,
             scoreText: `${obtained}/${total}`,
-            percentage: cand.percentage ?? Math.round((obtained / total) * 100),
+            percentage: cand.percentage ?? Math.round((obtained / Math.max(total, 1)) * 100),
             status: "Completed",
             submittedAt: cand.updated_at || cand.created_at || new Date().toISOString(),
           });
@@ -71,11 +82,14 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json({ success: true, results: resultsList });
+    return NextResponse.json(
+      { success: true, results: resultsList },
+      { headers: noCacheHeaders }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || "Failed to load results", results: [] },
-      { status: 500 }
+      { status: 500, headers: noCacheHeaders }
     );
   }
 }
@@ -96,7 +110,10 @@ export async function POST(req: Request) {
     if (body.score !== undefined && body.total !== undefined) {
       const obtained = Number(body.score);
       const total = Number(body.total);
-      const pct = body.percentage !== undefined ? Number(body.percentage) : Math.round((obtained / Math.max(total, 1)) * 100);
+      const pct =
+        body.percentage !== undefined
+          ? Number(body.percentage)
+          : Math.round((obtained / Math.max(total, 1)) * 100);
       const awardTitle =
         pct >= 90
           ? "National Gold Medal Distinction"
@@ -129,7 +146,7 @@ export async function POST(req: Request) {
         })
         .eq("roll_no", cleanRoll);
 
-      // 3) Agar roll number pehle se 'students' table mein nahi tha (e.g. demo/new candidate), to insert/upsert kar dein
+      // 3) Agar roll number pehle se 'students' table mein nahi tha, to upsert kar dein
       if (!updatedStudent || updatedStudent.length === 0) {
         await supabase.from("students").upsert(
           {
@@ -147,21 +164,26 @@ export async function POST(req: Request) {
         );
       }
 
-      return NextResponse.json({
-        success: true,
-        saved: true,
-        rollNo: cleanRoll,
-        obtained_marks: obtained,
-        total_marks: total,
-        percentage: pct,
-        award_title: awardTitle,
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          saved: true,
+          rollNo: cleanRoll,
+          obtained_marks: obtained,
+          total_marks: total,
+          percentage: pct,
+          award_title: awardTitle,
+        },
+        { headers: noCacheHeaders }
+      );
     }
 
     // CASE B: Public /results page se kisi ne sirf Roll Number search kiya hai
     const { data: student, error } = await supabase
       .from("students")
-      .select("roll_no, full_name, grade, school_name, payment_status, exam_status, total_marks, obtained_marks, award_title")
+      .select(
+        "roll_no, full_name, grade, school_name, payment_status, exam_status, total_marks, obtained_marks, award_title"
+      )
       .eq("roll_no", cleanRoll)
       .maybeSingle();
 
@@ -169,17 +191,41 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    if (!student) {
+    if (student) {
+      return NextResponse.json({ success: true, student }, { headers: noCacheHeaders });
+    }
+
+    // Fallback: Check 'candidates' table agar 'students' mein record na mile
+    const { data: cand } = await supabase
+      .from("candidates")
+      .select("*")
+      .eq("roll_no", cleanRoll)
+      .maybeSingle();
+
+    if (cand) {
       return NextResponse.json(
-        { error: "No registration found with this Roll Number. Please check and try again." },
-        { status: 404 }
+        {
+          success: true,
+          student: {
+            roll_no: cand.roll_no || cleanRoll,
+            full_name: cand.full_name || cand.name || "Candidate",
+            grade: cand.grade || "Grade 1",
+            school_name: cand.school_name || cand.school || "Registered School",
+            payment_status: cand.payment_status || "Pending",
+            exam_status: cand.exam_status || cand.test_status || "Pending",
+            total_marks: cand.total_marks ?? null,
+            obtained_marks: cand.obtained_marks ?? null,
+            award_title: cand.award_title ?? null,
+          },
+        },
+        { headers: noCacheHeaders }
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      student,
-    });
+    return NextResponse.json(
+      { error: "No registration found with this Roll Number. Please check and try again." },
+      { status: 404, headers: noCacheHeaders }
+    );
   } catch {
     return NextResponse.json({ error: "Server connection failed." }, { status: 500 });
   }

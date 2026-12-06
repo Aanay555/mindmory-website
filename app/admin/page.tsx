@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { jsPDF } from "jspdf";
 import GalleryPhotoManager from "@/components/GalleryPhotoManager";
 import StudentProgressViewer from "@/components/StudentProgressViewer";
 import DownloadsManager from "@/components/DownloadsManager";
@@ -214,8 +215,8 @@ export default function AdminPortalPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
+  const [verifyingPin, setVerifyingPin] = useState(false);
 
-  // PIN RECOVERY STATES
   const [showForgotPin, setShowForgotPin] = useState(false);
   const [recoveryAnswerInput, setRecoveryAnswerInput] = useState("");
   const [newResetPin, setNewResetPin] = useState("");
@@ -248,7 +249,6 @@ export default function AdminPortalPage() {
     payment_status: "Pending",
   });
 
-  // REAL-PAPER & 100-MCQ BULK UPLOADER STATE
   const [selectedUploadGrade, setSelectedUploadGrade] = useState("grade-1");
   const [uploadSubject, setUploadSubject] = useState("General Knowledge");
   const [uploadDuration, setUploadDuration] = useState("15 minutes");
@@ -275,16 +275,25 @@ export default function AdminPortalPage() {
   const [resultsDate, setResultsDate] = useState("25 January 2027");
   const [fee, setFee] = useState<number>(1100);
   const [whatsapp, setWhatsapp] = useState("923333400000");
-  const [adminPin, setAdminPin] = useState("1234");
+  const [adminPin, setAdminPin] = useState("");
   const [recoveryQuestion, setRecoveryQuestion] = useState("What is the Secretariat Recovery Key?");
-  const [recoveryAnswer, setRecoveryAnswer] = useState("MINDMORY2026");
+  const [recoveryAnswer, setRecoveryAnswer] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
 
   useEffect(() => {
-    try {
-      const storedSettings = localStorage.getItem("mindmory_site_settings");
-      if (storedSettings) {
-        const parsed = JSON.parse(storedSettings);
+    // 1. Check active admin session cookie
+    fetch("/api/settings?check_session=1", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated) setIsUnlocked(true);
+      })
+      .catch(() => {});
+
+    // 2. Load cloud settings from Supabase
+    fetch("/api/settings", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((parsed) => {
+        if (!parsed) return;
         if (parsed.deadline) setDeadline(parsed.deadline);
         if (parsed.examDate) setExamDate(parsed.examDate);
         if (parsed.resultsDate) setResultsDate(parsed.resultsDate);
@@ -293,31 +302,42 @@ export default function AdminPortalPage() {
           setFee(parsedFee === 1500 ? 1100 : parsedFee);
         }
         if (parsed.whatsapp) setWhatsapp(parsed.whatsapp);
-      }
-      const savedPin = localStorage.getItem("mindmory_admin_pin");
-      if (savedPin) setAdminPin(savedPin);
+        if (parsed.recoveryQuestion) setRecoveryQuestion(parsed.recoveryQuestion);
+      })
+      .catch(() => {});
 
-      const savedRecQ = localStorage.getItem("mindmory_admin_recovery_q");
-      if (savedRecQ) setRecoveryQuestion(savedRecQ);
+    // 3. Load cloud syllabus disciplines
+    fetch("/api/settings?key=disciplines", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.value) && data.value.length > 0) {
+          setDisciplines(data.value);
+          return;
+        }
+        try {
+          const storedDisc = localStorage.getItem("mindmory_disciplines");
+          if (storedDisc) {
+            const parsed = JSON.parse(storedDisc);
+            if (Array.isArray(parsed) && parsed.length > 0) setDisciplines(parsed);
+          }
+        } catch {}
+      })
+      .catch(() => {});
 
-      const savedRecA = localStorage.getItem("mindmory_admin_recovery_a");
-      if (savedRecA) setRecoveryAnswer(savedRecA);
-    } catch {}
-
-    try {
-      const storedDisc = localStorage.getItem("mindmory_disciplines");
-      if (storedDisc) {
-        const parsed = JSON.parse(storedDisc);
-        if (Array.isArray(parsed) && parsed.length > 0) setDisciplines(parsed);
-      }
-    } catch {}
-
-    try {
-      const savedPapers = localStorage.getItem("mindmory_custom_papers");
-      if (savedPapers) {
-        setCustomPapersMap(JSON.parse(savedPapers));
-      }
-    } catch {}
+    // 4. Load cloud custom papers
+    fetch("/api/settings?key=custom_papers", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.value && typeof data.value === "object") {
+          setCustomPapersMap(data.value);
+          return;
+        }
+        try {
+          const savedPapers = localStorage.getItem("mindmory_custom_papers");
+          if (savedPapers) setCustomPapersMap(JSON.parse(savedPapers));
+        } catch {}
+      })
+      .catch(() => {});
 
     loadMergedStudents();
   }, []);
@@ -350,26 +370,20 @@ export default function AdminPortalPage() {
         }
       } catch {}
 
-      const s1 = localStorage.getItem("mindmory_students");
-      if (s1) {
-        try {
-          mainStored = JSON.parse(s1);
-        } catch {}
-      }
+      try {
+        const s1 = localStorage.getItem("mindmory_students");
+        if (s1) mainStored = JSON.parse(s1);
+      } catch {}
 
-      const s2 = localStorage.getItem("mindmory_registered_students");
-      if (s2) {
-        try {
-          customRegistered = JSON.parse(s2);
-        } catch {}
-      }
+      try {
+        const s2 = localStorage.getItem("mindmory_registered_students");
+        if (s2) customRegistered = JSON.parse(s2);
+      } catch {}
 
-      const s3 = localStorage.getItem("mindmory_exam_results");
-      if (s3) {
-        try {
-          localResults = JSON.parse(s3);
-        } catch {}
-      }
+      try {
+        const s3 = localStorage.getItem("mindmory_exam_results");
+        if (s3) localResults = JSON.parse(s3);
+      } catch {}
 
       const studentsMap = new Map<string, any>();
       base100.forEach((st) => studentsMap.set(st.rollNo.toUpperCase(), st));
@@ -385,7 +399,11 @@ export default function AdminPortalPage() {
                 ...current,
                 ...st,
                 rollNo: rNo,
+                name: st.full_name || st.name || current.name || "Candidate",
                 fatherName: st.fatherName || st.father_name || current.fatherName || "",
+                school: st.school_name || st.school || current.school || "Registered School",
+                depositSlipData: st.depositSlipData || st.deposit_slip_data || current.depositSlipData,
+                depositSlipName: st.depositSlipName || st.deposit_slip_name || current.depositSlipName,
                 payment_status: st.payment_status || current.payment_status || "Pending",
               });
             }
@@ -433,23 +451,45 @@ export default function AdminPortalPage() {
       });
 
       setStudents(mergedList);
-      localStorage.setItem("mindmory_students", JSON.stringify(mergedList));
+      try {
+        localStorage.setItem("mindmory_students", JSON.stringify(mergedList));
+      } catch {}
     } catch {
     } finally {
-      setTimeout(() => setIsRefreshing(false), 400);
+      setTimeout(() => setIsRefreshing(false), 300);
     }
   };
 
-  const handleUpdateFeeStatus = (rollNo: string, newStatus: string) => {
-    const updated = students.map((st) => {
-      if (st.rollNo.toUpperCase() === rollNo.toUpperCase()) {
-        return { ...st, payment_status: newStatus };
-      }
-      return st;
-    });
+  const handleUpdateFeeStatus = async (rollNo: string, newStatus: string) => {
+    const target = students.find((st) => st.rollNo.toUpperCase() === rollNo.toUpperCase());
+    const updated = students.map((st) =>
+      st.rollNo.toUpperCase() === rollNo.toUpperCase() ? { ...st, payment_status: newStatus } : st
+    );
     setStudents(updated);
     try {
       localStorage.setItem("mindmory_students", JSON.stringify(updated));
+    } catch {}
+
+    try {
+      const res = await fetch("/api/admin/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rollNo,
+          payment_status: newStatus,
+          name: target?.name,
+          fatherName: target?.fatherName,
+          school: target?.school,
+          grade: target?.grade,
+          category: target?.category,
+          phone: target?.phone,
+          city: target?.city,
+        }),
+      });
+      if (res.status === 401) {
+        alert("Session expired. Please re-enter Admin PIN to sync changes to database.");
+        setIsUnlocked(false);
+      }
     } catch {}
   };
 
@@ -467,85 +507,121 @@ export default function AdminPortalPage() {
     });
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCandidate) return;
 
-    const updated = students.map((st) => {
-      if (st.rollNo === editingCandidate.rollNo) {
-        return {
-          ...st,
-          name: editFormData.name.trim(),
-          fatherName: editFormData.fatherName.trim(),
-          school: editFormData.school.trim(),
-          grade: editFormData.grade,
-          category: editFormData.category,
-          phone: editFormData.phone.trim(),
-          city: editFormData.city.trim(),
-          payment_status: editFormData.payment_status,
-        };
-      }
-      return st;
-    });
+    const cleanUpdate = {
+      name: editFormData.name.trim(),
+      fatherName: editFormData.fatherName.trim(),
+      school: editFormData.school.trim(),
+      grade: editFormData.grade,
+      category: editFormData.category,
+      phone: editFormData.phone.trim(),
+      city: editFormData.city.trim(),
+      payment_status: editFormData.payment_status,
+    };
+
+    const updated = students.map((st) =>
+      st.rollNo === editingCandidate.rollNo ? { ...st, ...cleanUpdate } : st
+    );
 
     setStudents(updated);
     try {
       localStorage.setItem("mindmory_students", JSON.stringify(updated));
     } catch {}
+
+    try {
+      await fetch("/api/admin/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rollNo: editingCandidate.rollNo, ...cleanUpdate }),
+      });
+    } catch {}
+
     setEditingCandidate(null);
   };
 
-  const handleDeleteCandidate = (rollNo: string) => {
+  const handleDeleteCandidate = async (rollNo: string) => {
     if (!confirm(`Are you sure you want to delete candidate ${rollNo}?`)) return;
     const updated = students.filter((s) => s.rollNo !== rollNo);
     setStudents(updated);
     try {
       localStorage.setItem("mindmory_students", JSON.stringify(updated));
     } catch {}
+
+    try {
+      await fetch(`/api/admin/students?rollNo=${encodeURIComponent(rollNo)}`, {
+        method: "DELETE",
+      });
+    } catch {}
   };
 
-  const handleExportMasterResultsCSV = (records: any[]) => {
-    const headers = [
-      "Roll Number",
-      "Candidate Name",
-      "Father Name",
-      "Grade",
-      "Discipline",
-      "School",
-      "Score",
-      "Percentage",
-      "Status",
-    ];
-    const rows = records.map((r) => {
+  const handleExportMasterResultsPDF = (records: any[]) => {
+    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    let y = 18;
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(13);
+    pdf.setTextColor(200, 30, 30);
+    pdf.text("MINDMORY NATIONAL ACADEMIC CONTEST — MASTER RESULTS SHEET", 14, y);
+    y += 6;
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(90, 90, 90);
+    pdf.text(`Generated: ${new Date().toLocaleString()} • Total Records: ${records.length}`, 14, y);
+    y += 8;
+
+    const drawHeader = () => {
+      pdf.setFillColor(240, 240, 240);
+      pdf.rect(14, y - 4, 269, 7, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(8);
+      pdf.setTextColor(20, 20, 20);
+      pdf.text("Roll No", 16, y);
+      pdf.text("Candidate Name", 50, y);
+      pdf.text("School", 110, y);
+      pdf.text("Grade", 185, y);
+      pdf.text("Score", 220, y);
+      pdf.text("%", 242, y);
+      pdf.text("Status", 258, y);
+      y += 6;
+    };
+
+    drawHeader();
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+
+    records.forEach((r) => {
+      if (y > 192) {
+        pdf.addPage();
+        y = 18;
+        drawHeader();
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+      }
       let pct = r.testPercentage;
       if (pct === undefined && typeof r.testScore === "string" && r.testScore.includes("/")) {
         const [c, t] = r.testScore.split("/").map(Number);
         if (t > 0) pct = Math.round((c / t) * 100);
       }
-      return [
-        `"${r.rollNo || ""}"`,
-        `"${r.name || ""}"`,
-        `"${r.fatherName || ""}"`,
-        `"${r.grade || ""}"`,
-        `"${r.category || ""}"`,
-        `"${r.school || ""}"`,
-        `"${r.testScore || "Pending"}"`,
-        `"${pct !== undefined ? pct + "%" : "-"}"`,
-        `"${r.testScore ? "Completed" : "Pending"}"`,
-      ].join(",");
+
+      pdf.setTextColor(30, 30, 30);
+      pdf.text(String(r.rollNo || "").slice(0, 18), 16, y);
+      pdf.text(String(r.name || "").slice(0, 32), 50, y);
+      pdf.text(String(r.school || "").slice(0, 40), 110, y);
+      pdf.text(String(r.grade || "").slice(0, 18), 185, y);
+      pdf.text(String(r.testScore || "Pending"), 220, y);
+      pdf.text(pct !== undefined ? `${pct}%` : "-", 242, y);
+      pdf.text(r.testScore ? "Completed" : "Pending", 258, y);
+      y += 6;
     });
 
-    const csvContent = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `MINDMORY_Master_Results_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    pdf.save(`MINDMORY_Master_Results_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
-  // BULK MCQ UPLOAD HANDLERS
   const handleFileUploadTxt = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -593,8 +669,11 @@ Ans: b`;
     }
   };
 
-  const handlePublishPaper = () => {
-    const parsed = parsedPreview.length > 0 ? parsedPreview : parseBulkMCQs(rawMcqText, `${uploadSubject} — Section A`);
+  const handlePublishPaper = async () => {
+    const parsed =
+      parsedPreview.length > 0
+        ? parsedPreview
+        : parseBulkMCQs(rawMcqText, `${uploadSubject} — Section A`);
     if (parsed.length === 0) {
       alert("Please paste or upload valid MCQs first.");
       return;
@@ -629,21 +708,43 @@ Ans: b`;
       localStorage.setItem("mindmory_custom_papers", JSON.stringify(updatedPapers));
     } catch {}
 
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "custom_papers", value: updatedPapers }),
+      });
+      if (!res.ok) {
+        alert("Failed to sync paper to cloud. Please verify Admin session.");
+        return;
+      }
+    } catch {
+      alert("Network error while publishing paper to cloud.");
+      return;
+    }
+
     setPaperUploadSuccess(
-      `Published ${combined.length} MCQs for ${gradeObj.label} (${uploadSubject})! Live on Model Papers & Exam Terminal.`
+      `Published ${combined.length} MCQs for ${gradeObj.label} (${uploadSubject}) to Cloud! Live across all browsers & devices.`
     );
     setRawMcqText("");
     setParsedPreview([]);
     setTimeout(() => setPaperUploadSuccess(""), 5000);
   };
 
-  const handleResetGradePaper = (gradeId: string) => {
+  const handleResetGradePaper = async (gradeId: string) => {
     if (!confirm("Reset this grade back to the default 30 sample MCQs?")) return;
     const copy = { ...customPapersMap };
     delete copy[gradeId];
     setCustomPapersMap(copy);
     try {
       localStorage.setItem("mindmory_custom_papers", JSON.stringify(copy));
+    } catch {}
+    try {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "custom_papers", value: copy }),
+      });
     } catch {}
   };
 
@@ -659,7 +760,7 @@ Ans: b`;
     });
   };
 
-  const handleSaveDiscipline = (e: React.FormEvent) => {
+  const handleSaveDiscipline = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDiscipline) return;
 
@@ -689,70 +790,122 @@ Ans: b`;
       localStorage.setItem("mindmory_disciplines", JSON.stringify(updated));
     } catch {}
 
+    try {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "disciplines", value: updated }),
+      });
+    } catch {}
+
     setEditingDiscipline(null);
     setSyllabusSaved(true);
     setTimeout(() => setSyllabusSaved(false), 3000);
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const config = {
+    const payload = {
+      action: "save_settings",
       deadline,
       examDate,
       resultsDate,
       fee,
       whatsapp: whatsapp.replace(/[^0-9]/g, ""),
+      adminPin: adminPin.trim() || undefined,
+      recoveryQuestion: recoveryQuestion.trim() || undefined,
+      recoveryAnswer: recoveryAnswer.trim() || undefined,
     };
+
     try {
-      localStorage.setItem("mindmory_site_settings", JSON.stringify(config));
-      if (adminPin.trim()) {
-        localStorage.setItem("mindmory_admin_pin", adminPin.trim());
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        alert("Failed to save settings to cloud. Please re-unlock Admin.");
+        return;
       }
-      if (recoveryQuestion.trim()) {
-        localStorage.setItem("mindmory_admin_recovery_q", recoveryQuestion.trim());
-      }
-      if (recoveryAnswer.trim()) {
-        localStorage.setItem("mindmory_admin_recovery_a", recoveryAnswer.trim());
-      }
-    } catch {}
-    setSettingsSaved(true);
-    setTimeout(() => setSettingsSaved(false), 3000);
+
+      localStorage.setItem(
+        "mindmory_site_settings",
+        JSON.stringify({
+          deadline,
+          examDate,
+          resultsDate,
+          fee,
+          whatsapp: payload.whatsapp,
+        })
+      );
+      setAdminPin("");
+      setRecoveryAnswer("");
+      setSettingsSaved(true);
+      setTimeout(() => setSettingsSaved(false), 3000);
+    } catch {
+      alert("Network error while saving settings.");
+    }
   };
 
-  const handleRecoverPin = (e: React.FormEvent) => {
+  const handleVerifyPinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError("");
+    setVerifyingPin(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify_pin", pin: pinInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPinError(data.error || "Invalid PIN.");
+      } else {
+        document.cookie = "admin_session=authenticated; path=/; max-age=86400";
+        setIsUnlocked(true);
+        setPinInput("");
+      }
+    } catch {
+      setPinError("Unable to verify PIN right now.");
+    } finally {
+      setVerifyingPin(false);
+    }
+  };
+
+  const handleRecoverPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecoveryError("");
     setRecoveryMessage("");
 
-    const entered = recoveryAnswerInput.trim().toLowerCase();
-    const expected = recoveryAnswer.trim().toLowerCase();
-    const masterFallback = "mindmory2026";
-
-    if (entered !== expected && entered !== masterFallback) {
-      setRecoveryError("Incorrect Recovery Key. Please enter the valid Secretariat Recovery Key.");
-      return;
-    }
-
-    if (!newResetPin.trim() || newResetPin.trim().length < 4) {
-      setRecoveryError("Please enter a new PIN (minimum 4 digits/characters).");
-      return;
-    }
-
-    const updatedPin = newResetPin.trim();
-    setAdminPin(updatedPin);
     try {
-      localStorage.setItem("mindmory_admin_pin", updatedPin);
-    } catch {}
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "recover_pin",
+          recoveryAnswer: recoveryAnswerInput.trim(),
+          newPin: newResetPin.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRecoveryError(data.error || "PIN recovery failed.");
+        return;
+      }
 
-    setRecoveryMessage("PIN reset successfully! Unlocking Admin Dashboard...");
-    setTimeout(() => {
-      setShowForgotPin(false);
-      setRecoveryAnswerInput("");
-      setNewResetPin("");
-      setRecoveryMessage("");
-      document.cookie = "admin_session=authenticated; path=/; max-age=86400";
-      setIsUnlocked(true);
-    }, 1000);
+      setRecoveryMessage("PIN reset & synced across all devices! Unlocking Admin Dashboard...");
+      setTimeout(() => {
+        setShowForgotPin(false);
+        setRecoveryAnswerInput("");
+        setNewResetPin("");
+        setRecoveryMessage("");
+        document.cookie = "admin_session=authenticated; path=/; max-age=86400";
+        setIsUnlocked(true);
+      }, 900);
+    } catch {
+      setRecoveryError("Network error while resetting PIN.");
+    }
   };
 
   const filteredStudents = students.filter((s) => {
@@ -812,25 +965,13 @@ Ans: b`;
             </h1>
             <p className="text-xs text-neutral-400">
               {showForgotPin
-                ? "Answer your Secretariat Recovery Question to set a new Admin PIN."
+                ? "Answer your Secretariat Recovery Question to set a new cloud-synced Admin PIN."
                 : "Enter Secretariat Security PIN to access candidate records, master results, bulk MCQ uploader, and settings."}
             </p>
           </div>
 
           {!showForgotPin ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (pinInput.trim() === adminPin) {
-                  document.cookie = "admin_session=authenticated; path=/; max-age=86400";
-                  setIsUnlocked(true);
-                  setPinError("");
-                } else {
-                  setPinError("Invalid PIN. Please enter the correct admin PIN or use 'Forgot PIN?' below.");
-                }
-              }}
-              className="space-y-4"
-            >
+            <form onSubmit={handleVerifyPinSubmit} className="space-y-4">
               <input
                 type="password"
                 value={pinInput}
@@ -844,9 +985,10 @@ Ans: b`;
               )}
               <button
                 type="submit"
-                className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer"
+                disabled={verifyingPin}
+                className="w-full py-3 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer"
               >
-                Unlock Admin Dashboard
+                {verifyingPin ? "Verifying..." : "Unlock Admin Dashboard"}
               </button>
 
               <div className="text-center pt-1">
@@ -947,7 +1089,7 @@ Ans: b`;
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2 flex-wrap">
               <span>MINDMORY Secretariat Admin Dashboard</span>
               <span className="text-[10px] font-mono font-bold uppercase bg-red-950 border border-red-800 text-red-400 px-2.5 py-0.5 rounded-full">
-                Active Controller
+                Cloud Synced
               </span>
             </h1>
           </div>
@@ -1260,7 +1402,7 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 2: MASTER RESULTS & BACKUP SHEET */}
+        {/* TAB 2: MASTER RESULTS & PDF EXPORT SHEET */}
         {activeTab === "results-sheet" && (
           <div className="space-y-4 text-left">
             <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -1272,7 +1414,7 @@ Ans: b`;
                   Master Candidate Results Sheet ({masterResultRecords.length} Records)
                 </h2>
                 <p className="text-xs text-neutral-400 mt-0.5">
-                  Every candidate who completes the online exam is automatically logged here with score, percentage, and school details.
+                  Every candidate who completes the online exam is synced across all browsers and logged here.
                 </p>
               </div>
 
@@ -1299,11 +1441,11 @@ Ans: b`;
 
                 <button
                   type="button"
-                  onClick={() => handleExportMasterResultsCSV(masterResultRecords)}
-                  className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-green-600/20"
+                  onClick={() => handleExportMasterResultsPDF(masterResultRecords)}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/20"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Export CSV / Excel</span>
+                  <span>Export Results PDF</span>
                 </button>
               </div>
             </div>
@@ -1405,7 +1547,7 @@ Ans: b`;
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-900 pb-4">
                 <div>
                   <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
-                    SELF-SERVICE CONTENT MANAGER
+                    CLOUD-SYNCED CONTENT MANAGER
                   </span>
                   <h2 className="text-xl font-black text-white mt-0.5">
                     Bulk Upload 100 MCQs / Preparation Material
@@ -1522,7 +1664,7 @@ Ans: b`;
                   className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-lg shadow-red-600/30 cursor-pointer flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Publish Paper to Website</span>
+                  <span>Publish Paper to Cloud</span>
                 </button>
               </div>
 
@@ -1556,7 +1698,7 @@ Ans: b`;
                 Grade-Wise Active Question Banks
               </h3>
               <p className="text-xs text-neutral-400">
-                By default each grade has 30 sample MCQs. When you publish 100 MCQs for a grade, it updates live on the Model Papers page.
+                By default each grade has 30 sample MCQs. When you publish 100 MCQs for a grade, it syncs across all devices and browsers.
               </p>
 
               <div className="space-y-2">
@@ -1609,7 +1751,7 @@ Ans: b`;
 
               {syllabusSaved && (
                 <span className="text-xs text-green-400 font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> Syllabus Updated Successfully!
+                  <CheckCircle2 className="w-4 h-4" /> Syllabus Synced to Cloud!
                 </span>
               )}
             </div>
@@ -1667,7 +1809,7 @@ Ans: b`;
             <h2 className="text-xl font-black text-white">Contest Parameters, Security PIN &amp; Recovery</h2>
             {settingsSaved && (
               <div className="bg-green-950/80 border border-green-800 text-green-300 p-3 rounded-xl text-xs font-bold">
-                ✓ Settings, Security PIN &amp; Recovery Key saved!
+                ✓ Settings, Security PIN &amp; Recovery Key synced to Cloud!
               </div>
             )}
             <form onSubmit={handleSaveSettings} className="space-y-4 text-xs">
@@ -1703,10 +1845,10 @@ Ans: b`;
                   />
                 </div>
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1">Admin Access PIN</label>
+                  <label className="block text-neutral-300 font-bold mb-1">New Admin PIN (Optional)</label>
                   <input
                     type="text"
-                    required
+                    placeholder="Leave blank to keep current PIN"
                     value={adminPin}
                     onChange={(e) => setAdminPin(e.target.value)}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
@@ -1714,11 +1856,10 @@ Ans: b`;
                 </div>
               </div>
 
-              {/* PIN RECOVERY CONFIGURATION */}
               <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2 text-amber-400 font-bold text-xs">
                   <KeyRound className="w-4 h-4" />
-                  <span>PIN Recovery Question &amp; Secret Key (If PIN is Forgotten)</span>
+                  <span>PIN Recovery Question &amp; Secret Key (Cloud Synced)</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1731,10 +1872,10 @@ Ans: b`;
                     />
                   </div>
                   <div>
-                    <label className="block text-neutral-400 font-bold mb-1">Secret Recovery Answer</label>
+                    <label className="block text-neutral-400 font-bold mb-1">New Recovery Answer (Optional)</label>
                     <input
                       type="text"
-                      required
+                      placeholder="Leave blank to keep existing"
                       value={recoveryAnswer}
                       onChange={(e) => setRecoveryAnswer(e.target.value)}
                       className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
@@ -1747,7 +1888,7 @@ Ans: b`;
                 type="submit"
                 className="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase cursor-pointer"
               >
-                Save Settings &amp; Security PIN
+                Save &amp; Sync Settings to Cloud
               </button>
             </form>
           </div>
@@ -1781,7 +1922,7 @@ Ans: b`;
                 download={viewingSlip.depositSlipName || "deposit-slip.pdf"}
                 className="inline-block px-4 py-2 bg-red-600 text-white rounded-xl text-xs font-bold"
               >
-                Download Deposit Slip File
+                Download Deposit Slip PDF
               </a>
             )}
           </div>

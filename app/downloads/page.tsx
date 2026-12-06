@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { jsPDF } from "jspdf";
 import {
   Download,
   FileText,
@@ -10,7 +11,6 @@ import {
   Building2,
   Sparkles,
   Settings,
-  X,
 } from "lucide-react";
 import type { CustomDownloadDoc } from "@/components/DownloadsManager";
 
@@ -150,22 +150,58 @@ const DEFAULT_DOCS: DefaultDocItem[] = [
 
 export default function DownloadsPage() {
   const [customDocs, setCustomDocs] = useState<CustomDownloadDoc[]>([]);
-  const [previewDoc, setPreviewDoc] = useState<DefaultDocItem | null>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("mindmory_custom_downloads");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) setCustomDocs(parsed);
-      }
-      const hidden = localStorage.getItem("mindmory_hidden_default_downloads");
-      if (hidden) {
-        const parsedHidden = JSON.parse(hidden);
-        if (Array.isArray(parsedHidden)) setHiddenIds(parsedHidden);
-      }
-    } catch {}
+    fetch("/api/settings?key=custom_downloads", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.value)) {
+          setCustomDocs(data.value);
+          return;
+        }
+        try {
+          const stored = localStorage.getItem("mindmory_custom_downloads");
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) setCustomDocs(parsed);
+          }
+        } catch {}
+      })
+      .catch(() => {
+        try {
+          const stored = localStorage.getItem("mindmory_custom_downloads");
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) setCustomDocs(parsed);
+          }
+        } catch {}
+      });
+
+    fetch("/api/settings?key=hidden_default_downloads", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.value)) {
+          setHiddenIds(data.value);
+          return;
+        }
+        try {
+          const hidden = localStorage.getItem("mindmory_hidden_default_downloads");
+          if (hidden) {
+            const parsedHidden = JSON.parse(hidden);
+            if (Array.isArray(parsedHidden)) setHiddenIds(parsedHidden);
+          }
+        } catch {}
+      })
+      .catch(() => {
+        try {
+          const hidden = localStorage.getItem("mindmory_hidden_default_downloads");
+          if (hidden) {
+            const parsedHidden = JSON.parse(hidden);
+            if (Array.isArray(parsedHidden)) setHiddenIds(parsedHidden);
+          }
+        } catch {}
+      });
   }, []);
 
   const renderIcon = (type: DefaultDocItem["iconType"]) => {
@@ -181,11 +217,72 @@ export default function DownloadsPage() {
     }
   };
 
-  const handleOpenPrintablePdf = (doc: DefaultDocItem) => {
-    setPreviewDoc(doc);
-    setTimeout(() => {
-      window.print();
-    }, 350);
+  const handleDownloadPdf = (docItem: DefaultDocItem) => {
+    const pdf = new jsPDF({ unit: "mm", format: "a4" });
+    let y = 20;
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(200, 30, 30);
+    pdf.text("MINDMORY NATIONAL ACADEMIC CONTEST • PAKISTAN (SESSION 2026–27)", 15, y);
+    y += 7;
+
+    pdf.setFontSize(15);
+    pdf.setTextColor(20, 20, 20);
+    const titleLines = pdf.splitTextToSize(docItem.title, 180);
+    pdf.text(titleLines, 15, y);
+    y += titleLines.length * 7 + 2;
+
+    pdf.setDrawColor(200, 30, 30);
+    pdf.setLineWidth(0.6);
+    pdf.line(15, y, 195, y);
+    y += 8;
+
+    docItem.printableSections.forEach((sec) => {
+      if (y > 265) {
+        pdf.addPage();
+        y = 20;
+      }
+
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(180, 25, 25);
+      const headingLines = pdf.splitTextToSize(sec.heading, 180);
+      pdf.text(headingLines, 15, y);
+      y += headingLines.length * 5 + 3;
+
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(10);
+      pdf.setTextColor(40, 40, 40);
+
+      sec.points.forEach((pt) => {
+        const ptLines = pdf.splitTextToSize(pt, 176);
+        if (y + ptLines.length * 5 > 275) {
+          pdf.addPage();
+          y = 20;
+        }
+        pdf.text(ptLines, 18, y);
+        y += ptLines.length * 5 + 3;
+      });
+
+      y += 4;
+    });
+
+    if (y > 275) {
+      pdf.addPage();
+      y = 20;
+    }
+    pdf.setDrawColor(200, 200, 200);
+    pdf.line(15, y + 2, 195, y + 2);
+    pdf.setFontSize(8);
+    pdf.setTextColor(110, 110, 110);
+    pdf.text(
+      "MINDMORY Central Enrollment Secretariat • Where Memories Whisper Loud",
+      15,
+      y + 8
+    );
+
+    pdf.save(docItem.fileName);
   };
 
   return (
@@ -216,7 +313,7 @@ export default function DownloadsPage() {
         {/* Top Action Bar with Direct Link to Admin Publisher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-neutral-950 border border-neutral-800 rounded-2xl px-5 py-3.5">
           <p className="text-xs text-neutral-300">
-            Click <strong className="text-white">Download PDF</strong> on any document below to save or print its official A4 PDF copy.
+            Click <strong className="text-white">Download PDF</strong> on any document below to download its official PDF copy directly.
           </p>
           <Link
             href="/admin"
@@ -227,7 +324,7 @@ export default function DownloadsPage() {
           </Link>
         </div>
 
-        {/* ADMIN-UPLOADED LIVE DOCUMENTS (SHOWN FIRST WHEN AVAILABLE) */}
+        {/* ADMIN-UPLOADED LIVE DOCUMENTS */}
         {customDocs.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-center gap-2">
@@ -238,39 +335,44 @@ export default function DownloadsPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {customDocs.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="bg-gradient-to-br from-neutral-950 to-red-950/20 border border-red-900/60 rounded-3xl p-6 flex flex-col justify-between space-y-4 shadow-xl"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full bg-red-950 border border-red-800 text-red-300">
-                        {doc.badge}
-                      </span>
-                      <span className="text-[10px] font-mono text-neutral-500">
-                        Updated: {doc.updatedAt}
-                      </span>
+              {customDocs.map((doc) => {
+                const pdfFileName = doc.fileName.toLowerCase().endsWith(".pdf")
+                  ? doc.fileName
+                  : `${doc.fileName}.pdf`;
+                return (
+                  <div
+                    key={doc.id}
+                    className="bg-gradient-to-br from-neutral-950 to-red-950/20 border border-red-900/60 rounded-3xl p-6 flex flex-col justify-between space-y-4 shadow-xl"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full bg-red-950 border border-red-800 text-red-300">
+                          {doc.badge}
+                        </span>
+                        <span className="text-[10px] font-mono text-neutral-500">
+                          Updated: {doc.updatedAt}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-black text-white">{doc.title}</h3>
+                      <p className="text-xs text-neutral-300 leading-relaxed">{doc.description}</p>
                     </div>
-                    <h3 className="text-base font-black text-white">{doc.title}</h3>
-                    <p className="text-xs text-neutral-300 leading-relaxed">{doc.description}</p>
-                  </div>
 
-                  <div className="pt-3 flex items-center justify-between gap-3 border-t border-neutral-900">
-                    <span className="text-[11px] font-mono text-neutral-400 truncate">
-                      {doc.fileName}
-                    </span>
-                    <a
-                      href={doc.fileDataUrl}
-                      download={doc.fileName}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs transition shrink-0 shadow-lg shadow-red-600/30"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download PDF</span>
-                    </a>
+                    <div className="pt-3 flex items-center justify-between gap-3 border-t border-neutral-900">
+                      <span className="text-[11px] font-mono text-neutral-400 truncate">
+                        {pdfFileName}
+                      </span>
+                      <a
+                        href={doc.fileDataUrl}
+                        download={pdfFileName}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs transition shrink-0 shadow-lg shadow-red-600/30"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download PDF</span>
+                      </a>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -306,7 +408,7 @@ export default function DownloadsPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleOpenPrintablePdf(item)}
+                    onClick={() => handleDownloadPdf(item)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs transition cursor-pointer shrink-0 shadow-lg shadow-red-600/30"
                   >
                     <Download className="w-4 h-4" />
@@ -318,67 +420,6 @@ export default function DownloadsPage() {
           </div>
         </section>
       </div>
-
-      {/* PRINTABLE A4 DOCUMENT MODAL (AUTO-TRIGGERS SAVE AS PDF) */}
-      {previewDoc && (
-        <div
-          onClick={() => setPreviewDoc(null)}
-          className="fixed inset-0 z-[150] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white text-neutral-900 rounded-2xl max-w-3xl w-full p-8 shadow-2xl relative space-y-6 my-8 text-left"
-          >
-            <button
-              type="button"
-              onClick={() => setPreviewDoc(null)}
-              className="print:hidden absolute top-4 right-4 w-8 h-8 rounded-full bg-neutral-200 hover:bg-red-600 hover:text-white text-neutral-700 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="border-b-2 border-red-600 pb-4 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-red-600 block">
-                  MINDMORY NATIONAL ACADEMIC CONTEST • PAKISTAN
-                </span>
-                <h2 className="text-xl font-black text-black mt-0.5">{previewDoc.title}</h2>
-              </div>
-              <span className="text-xs font-mono font-bold px-3 py-1 bg-neutral-100 border border-neutral-300 rounded">
-                SESSION 2026–27
-              </span>
-            </div>
-
-            <div className="space-y-5">
-              {previewDoc.printableSections.map((sec, idx) => (
-                <div key={idx} className="space-y-2">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-red-700 bg-red-50 px-3 py-1.5 rounded">
-                    {sec.heading}
-                  </h3>
-                  <ul className="space-y-2 text-xs text-neutral-800 pl-2">
-                    {sec.points.map((pt, pIdx) => (
-                      <li key={pIdx} className="leading-relaxed border-b border-neutral-100 pb-1.5">
-                        {pt}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-4 border-t border-neutral-300 flex items-center justify-between text-[11px] text-neutral-600">
-              <span>MINDMORY Central Enrollment Secretariat • Where Memories Whisper Loud</span>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="print:hidden px-4 py-2 bg-red-600 text-white font-bold rounded-lg text-xs cursor-pointer"
-              >
-                Save / Print PDF
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
