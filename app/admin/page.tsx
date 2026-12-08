@@ -73,33 +73,8 @@ interface ParsedMCQ {
   correct: string;
 }
 
-function getInitial100() {
-  return Array.from({ length: 100 }, (_, i) => {
-    const rollNumber = `MM-2026-${1001 + i}`;
-    const name =
-      baseStudentNames[i % baseStudentNames.length] +
-      (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
-    const gradeNum = (i % 10) + 1;
-    const grade = gradeNum === 10 ? "O Levels / Grade 10" : `Grade ${gradeNum}`;
-    const school = schoolList[i % schoolList.length];
-    const category = categoriesList[i % categoriesList.length];
-
-    return {
-      id: "std_base_" + (1001 + i),
-      rollNo: rollNumber,
-      name,
-      fatherName: "Tariq " + name.split(" ")[0],
-      grade,
-      category,
-      school,
-      phone: "+92 300" + String(1000000 + i).slice(0, 7),
-      city: "Karachi",
-      payment_status: i % 7 === 0 ? "Pending" : i % 15 === 0 ? "Rejected" : "Approved",
-      testScore: i % 4 === 0 ? "28/30" : i % 5 === 0 ? "24/30" : null,
-      testStatus: i % 4 === 0 || i % 5 === 0 ? "Completed" : "Pending",
-      registrationDate: "Base Record",
-    };
-  });
+function getInitial100(): any[] {
+  return [];
 }
 
 const defaultDisciplines = [

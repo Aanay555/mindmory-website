@@ -4,19 +4,17 @@ import { createClient } from "@supabase/supabase-js";
 export async function POST(req: Request) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-    // Check if env keys exist
-    if (!supabaseUrl || !supabaseAnonKey) {
-      console.error("CRITICAL ERROR: Supabase environment variables are missing in .env.local!");
+    if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
-        { error: "Supabase configuration missing on server. Check .env.local keys." },
+        { error: "Supabase configuration missing on server." },
         { status: 500 }
       );
     }
 
-    const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
+    const supabase = createClient(supabaseUrl, supabaseKey);
     const body = await req.json();
     const { fullName, grade, schoolName, whatsapp, trxId, feeAmount } = body;
 
@@ -24,34 +22,47 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "All fields are required" }, { status: 400 });
     }
 
-    // Unique Roll No
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const rollNo = `MM-2026-${randomNum}`;
+    // Sequential Roll No above 1100 taake dummy range se na takraye
+    const { data: existing } = await supabase.from("candidates").select("roll_no");
+    let maxNum = 1100;
+    if (Array.isArray(existing)) {
+      existing.forEach((row: any) => {
+        const m = String(row.roll_no || "").match(/MM-2026-(\d+)/);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      });
+    }
 
-    // Insert student record
+    const rollNo = `MM-2026-${maxNum + 1}`;
+    const cleanName = fullName.trim();
+    const cleanSchool = schoolName.trim();
+
     const { data, error } = await supabase
-      .from("students")
+      .from("candidates")
       .insert([
         {
           roll_no: rollNo,
-          full_name: fullName.trim(),
+          full_name: cleanName,
+          name: cleanName,
           grade: grade.trim(),
-          school_name: schoolName.trim(),
-          whatsapp: whatsapp.trim(),
+          school_name: cleanSchool,
+          school: cleanSchool,
+          phone: whatsapp.trim(),
           trx_id: trxId.trim().toUpperCase(),
           fee_amount: Number(feeAmount) || 1100,
-          payment_status: "pending",
-          exam_status: "not_started",
+          payment_status: "Pending",
+          exam_status: "Pending",
         },
       ])
       .select()
       .single();
 
     if (error) {
-      console.error("SUPABASE DATABASE ERROR:", error);
       if (error.code === "23505") {
         return NextResponse.json(
-          { error: "This Transaction ID (TRX) has already been submitted." },
+          { error: "This Transaction ID (TRX) or Roll Number already exists." },
           { status: 400 }
         );
       }
@@ -60,7 +71,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, student: data });
   } catch (err: any) {
-    console.error("SERVER CRASH ERROR:", err);
     return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
   }
 }

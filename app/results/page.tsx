@@ -33,31 +33,8 @@ const categoriesList = [
 ];
 
 function getInitial100() {
-  return Array.from({ length: 100 }, (_, i) => {
-    const rollNumber = `MM-2026-${1001 + i}`;
-    const name =
-      baseStudentNames[i % baseStudentNames.length] +
-      (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
-    const gradeNum = (i % 10) + 1;
-    const grade = gradeNum === 10 ? "O Levels / Grade 10" : `Grade ${gradeNum}`;
-    const school = schoolList[i % schoolList.length];
-    const category = categoriesList[i % categoriesList.length];
-
-    return {
-      rollNo: rollNumber,
-      name,
-      fatherName: "Guardian of " + name,
-      grade,
-      category,
-      school,
-      payment_status: "approved",
-      testScore: i % 4 === 0 ? "5/5" : i % 5 === 0 ? "4/5" : null,
-      testPercentage: i % 4 === 0 ? 100 : i % 5 === 0 ? 80 : null,
-      testStatus: i % 4 === 0 || i % 5 === 0 ? "Completed" : "Pending",
-    };
-  });
+  return [];
 }
-
 function computePercentage(scoreText: string | null | undefined, fallbackPct?: number | null) {
   if (typeof fallbackPct === "number" && !Number.isNaN(fallbackPct)) return fallbackPct;
   if (typeof scoreText === "string" && scoreText.includes("/")) {

@@ -148,7 +148,7 @@ export async function POST(req: Request) {
 
       // 3) Agar roll number pehle se 'students' table mein nahi tha, to upsert kar dein
       if (!updatedStudent || updatedStudent.length === 0) {
-        await supabase.from("students").upsert(
+        await supabase.from("candidates").upsert(
           {
             roll_no: cleanRoll,
             full_name: body.name || "Verified Candidate",
