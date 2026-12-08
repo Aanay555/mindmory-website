@@ -121,7 +121,7 @@ const defaultDisciplines = [
       "Competitive speed MCQs & critical problem-solving.",
     ],
     extraNotice:
-      "Paper will be conducted exclusively in English. 30 MCQs with customizable test duration.",
+      "Paper will be conducted exclusively in English. 30 MCQs with Admin-configured test duration.",
   },
   {
     id: "art",
@@ -259,7 +259,7 @@ export default function AdminPortalPage() {
 
   const [selectedUploadGrade, setSelectedUploadGrade] = useState("grade-1");
   const [uploadSubject, setUploadSubject] = useState("General Knowledge");
-  const [uploadDuration, setUploadDuration] = useState("15 minutes");
+  const [uploadDuration, setUploadDuration] = useState("No Time Limit");
   const [uploadMode, setUploadMode] = useState<"replace" | "append">("replace");
   const [rawMcqText, setRawMcqText] = useState("");
   const [parsedPreview, setParsedPreview] = useState<ParsedMCQ[]>([]);
@@ -282,7 +282,7 @@ export default function AdminPortalPage() {
   const [examDate, setExamDate] = useState("15 January 2027");
   const [resultsDate, setResultsDate] = useState("25 January 2027");
   const [fee, setFee] = useState<number>(1100);
-  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(15);
+  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(0);
   const [whatsapp, setWhatsapp] = useState("923333400000");
   const [adminPin, setAdminPin] = useState("");
   const [recoveryQuestion, setRecoveryQuestion] = useState("What is the Secretariat Recovery Key?");
@@ -301,11 +301,14 @@ export default function AdminPortalPage() {
           const parsedFee = Number(parsed.fee);
           setFee(parsedFee === 1500 ? 1100 : parsedFee);
         }
-        if (parsed.examDurationMinutes) {
-          const mins = Number(parsed.examDurationMinutes);
-          if (mins > 0) {
+        if (
+          parsed.examDurationMinutes !== undefined &&
+          parsed.examDurationMinutes !== null
+        ) {
+          const mins = Math.max(0, Number(parsed.examDurationMinutes));
+          if (!Number.isNaN(mins)) {
             setExamDurationMinutes(mins);
-            setUploadDuration(`${mins} minutes`);
+            setUploadDuration(mins === 0 ? "No Time Limit" : `${mins} minutes`);
           }
         }
         if (parsed.whatsapp) setWhatsapp(parsed.whatsapp);
@@ -691,7 +694,10 @@ Ans: b`;
       .join("\n\n");
 
     setUploadSubject(existing.subject || "General Knowledge");
-    setUploadDuration(existing.duration || `${examDurationMinutes} minutes`);
+    setUploadDuration(
+      existing.duration ||
+        (examDurationMinutes === 0 ? "No Time Limit" : `${examDurationMinutes} minutes`)
+    );
     setRawMcqText(formatted);
     setParsedPreview(existing.questions);
   };
@@ -854,13 +860,17 @@ Ans: b`;
     e.preventDefault();
     setSettingsSaved(false);
 
+    const cleanDuration = Number.isNaN(Number(examDurationMinutes))
+      ? 0
+      : Math.max(0, Math.floor(Number(examDurationMinutes)));
+
     const payload = {
       action: "save_settings",
       deadline,
       examDate,
       resultsDate,
       fee,
-      examDurationMinutes: Number(examDurationMinutes) || 15,
+      examDurationMinutes: cleanDuration,
       whatsapp: whatsapp.replace(/[^0-9]/g, ""),
       adminPin: adminPin.trim() || undefined,
       recoveryQuestion: recoveryQuestion.trim() || undefined,
@@ -1713,7 +1723,9 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Exam Duration</label>
+                  <label className="block text-neutral-400 font-bold mb-1">
+                    Paper Label (Display)
+                  </label>
                   <input
                     type="text"
                     value={uploadDuration}
@@ -1917,11 +1929,11 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 5: PORTAL SETTINGS, EXAM TIME, PIN & RECOVERY KEY */}
+        {/* TAB 5: PORTAL SETTINGS, EXAM TIME & PIN */}
         {activeTab === "settings" && (
           <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 max-w-2xl space-y-6 text-left shadow-2xl">
             <h2 className="text-xl font-black text-white">
-              Contest Parameters, Custom Exam Time &amp; Security PIN
+              Contest Parameters, Admin Exam Timer &amp; Security PIN
             </h2>
             {settingsSaved && (
               <div className="bg-green-950/80 border border-green-800 text-green-300 p-3.5 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2">
@@ -1968,7 +1980,60 @@ Ans: b`;
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* ADMIN-ONLY CUSTOM EXAM TIMER */}
+              <div className="bg-neutral-900/60 border border-amber-800/50 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
+                    <Clock className="w-4 h-4" />
+                    <span>Official Paper Duration (Admin Only — Users Cannot Change)</span>
+                  </label>
+                  <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded bg-black border border-neutral-800 text-green-400">
+                    Active:{" "}
+                    {examDurationMinutes === 0
+                      ? "No Time Limit"
+                      : `${examDurationMinutes} Minutes (${(examDurationMinutes / 60).toFixed(1)} hrs)`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { label: "No Time Limit", val: 0 },
+                    { label: "15 Mins", val: 15 },
+                    { label: "30 Mins", val: 30 },
+                    { label: "1 Hour (60m)", val: 60 },
+                    { label: "2 Hours (120m)", val: 120 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.val}
+                      type="button"
+                      onClick={() => setExamDurationMinutes(preset.val)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        examDurationMinutes === preset.val
+                          ? "bg-amber-500 text-black border-amber-400"
+                          : "bg-black text-neutral-300 border-neutral-800 hover:border-amber-600"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-neutral-400 font-bold mb-1">
+                    Or Enter Any Custom Minutes (0 = No Time Limit, 120 = 2 Hours, etc.)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={examDurationMinutes}
+                    onChange={(e) => setExamDurationMinutes(Math.max(0, Number(e.target.value)))}
+                    className="w-full bg-black border border-amber-700/70 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1">Entry Fee (PKR)</label>
                   <input
@@ -1976,21 +2041,6 @@ Ans: b`;
                     value={fee}
                     onChange={(e) => setFee(Number(e.target.value))}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-amber-400 font-bold mb-1 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>Exam Time (Minutes)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={300}
-                    required
-                    value={examDurationMinutes}
-                    onChange={(e) => setExamDurationMinutes(Number(e.target.value))}
-                    className="w-full bg-black border border-amber-700/70 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <div>

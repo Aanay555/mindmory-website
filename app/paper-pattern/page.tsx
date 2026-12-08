@@ -38,7 +38,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-1",
     gradeTitle: "Grade 1",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Part 1: Myself & Around Me", q: "What color is the sky?", options: ["a) Green", "b) Blue", "c) Red"], correct: "b" },
@@ -79,7 +79,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-2",
     gradeTitle: "Grade 2",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Part 1: Pakistan & World", q: "What is the capital of Pakistan?", options: ["a) Karachi", "b) Islamabad", "c) Lahore"], correct: "b" },
@@ -120,7 +120,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-3",
     gradeTitle: "Grade 3",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Part 1: Pakistan & World", q: "What is the national bird of Pakistan?", options: ["a) Peacock", "b) Chukar", "c) Parrot"], correct: "b" },
@@ -161,7 +161,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-4",
     gradeTitle: "Grade 4",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The capital of Pakistan is?", options: ["a) Karachi", "b) Lahore", "c) Islamabad"], correct: "c" },
@@ -202,7 +202,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-5",
     gradeTitle: "Grade 5",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "Who is called 'Poet of the East'?", options: ["a) Faiz Ahmed Faiz", "b) Allama Iqbal", "c) Josh Malihabadi"], correct: "b" },
@@ -243,7 +243,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-6",
     gradeTitle: "Grade 6",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The Objectives Resolution was passed in?", options: ["a) 1947", "b) 1949", "c) 1956"], correct: "b" },
@@ -284,7 +284,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-7",
     gradeTitle: "Grade 7",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The 1973 Constitution of Pakistan was enforced on?", options: ["a) 14th August 1973", "b) 23rd March 1973", "c) 12th April 1973"], correct: "b" },
@@ -325,7 +325,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-8",
     gradeTitle: "Grade 8",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The first capital of Pakistan was?", options: ["a) Lahore", "b) Karachi", "c) Islamabad"], correct: "b" },
@@ -366,7 +366,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-9",
     gradeTitle: "Grade 9",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The Objectives Resolution was made part of 1973 Constitution as?", options: ["a) Preamble", "b) Schedule", "c) Article 2A"], correct: "a" },
@@ -407,7 +407,7 @@ const allPapersData: ClassPaper[] = [
     gradeId: "grade-10",
     gradeTitle: "Grade 10 / O Levels",
     subject: "General Knowledge",
-    duration: "15 minutes",
+    duration: "No Time Limit",
     totalMarks: 30,
     questions: [
       { id: 1, part: "Pakistan Studies", q: "The 1956 Constitution of Pakistan was?", options: ["a) Parliamentary", "b) Presidential", "c) Unitary"], correct: "a" },
@@ -451,28 +451,34 @@ export default function PaperPatternPage() {
   const [userAnswers, setUserAnswers] = useState<{ [key: number]: string }>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
 
-  // ANTI-CHEATING TIMED EXAM LOCK STATE
+  // ANTI-CHEATING TIMED EXAM LOCK STATE (Controlled Strictly by Admin Settings)
   const [timedModeActive, setTimedModeActive] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(15 * 60);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [tabWarnings, setTabWarnings] = useState(0);
   const [cheatAlert, setCheatAlert] = useState("");
-  const [globalExamMinutes, setGlobalExamMinutes] = useState(15);
+  const [globalExamMinutes, setGlobalExamMinutes] = useState(0); // 0 = No Time Limit
 
-  // Load Global Exam Time & Admin's Uploaded/Edited MCQs from Supabase
+  // Load Admin's Exam Duration & Custom Papers from Supabase
   useEffect(() => {
     const loadCloudData = async () => {
-      let mins = 15;
+      let mins = 0;
       try {
         const sRes = await fetch("/api/settings", { cache: "no-store" });
         if (sRes.ok) {
           const sData = await sRes.json();
-          if (sData?.examDurationMinutes && Number(sData.examDurationMinutes) > 0) {
-            mins = Number(sData.examDurationMinutes);
-            setGlobalExamMinutes(mins);
-            setSecondsLeft(mins * 60);
+          if (
+            sData?.examDurationMinutes !== undefined &&
+            sData?.examDurationMinutes !== null &&
+            !Number.isNaN(Number(sData.examDurationMinutes))
+          ) {
+            mins = Math.max(0, Number(sData.examDurationMinutes));
           }
         }
       } catch {}
+
+      setGlobalExamMinutes(mins);
+      setSecondsLeft(mins * 60);
 
       let parsedMap: Record<string, any> | null = null;
       try {
@@ -485,6 +491,8 @@ export default function PaperPatternPage() {
         }
       } catch {}
 
+      const durationLabel = mins === 0 ? "No Time Limit" : `${mins} minutes`;
+
       setPapersList(
         allPapersData.map((basePaper) => {
           const custom = parsedMap ? parsedMap[basePaper.gradeId] : null;
@@ -492,12 +500,12 @@ export default function PaperPatternPage() {
             return {
               ...basePaper,
               subject: custom.subject || basePaper.subject,
-              duration: `${mins} minutes`,
+              duration: durationLabel,
               totalMarks: custom.questions.length,
               questions: custom.questions,
             };
           }
-          return { ...basePaper, duration: `${mins} minutes` };
+          return { ...basePaper, duration: durationLabel };
         })
       );
     };
@@ -513,21 +521,24 @@ export default function PaperPatternPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  // Countdown Timer Effect
+  // Countdown (when Admin sets > 0 mins) OR Elapsed Tracker (when No Time Limit)
   useEffect(() => {
     if (!timedModeActive || isSubmitted) return;
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          finishTimedExam("Time Expired! Your exam has been automatically submitted.");
-          return 0;
-        }
-        return prev - 1;
-      });
+      setElapsedSeconds((e) => e + 1);
+      if (globalExamMinutes > 0) {
+        setSecondsLeft((prev) => {
+          if (prev <= 1) {
+            clearInterval(timer);
+            finishTimedExam("Time Expired! Your exam has been automatically submitted.");
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [timedModeActive, isSubmitted, finishTimedExam]);
+  }, [timedModeActive, isSubmitted, globalExamMinutes, finishTimedExam]);
 
   // Anti-Cheating Tab-Switch / Visibility Lock
   useEffect(() => {
@@ -556,6 +567,7 @@ export default function PaperPatternPage() {
     setIsSubmitted(false);
     setTabWarnings(0);
     setCheatAlert("");
+    setElapsedSeconds(0);
     setSecondsLeft(globalExamMinutes * 60);
     setTimedModeActive(true);
     try {
@@ -585,6 +597,7 @@ export default function PaperPatternPage() {
     setTimedModeActive(false);
     setTabWarnings(0);
     setCheatAlert("");
+    setElapsedSeconds(0);
   };
 
   const score = Object.entries(userAnswers).reduce((acc, [qId, selectedOpt]) => {
@@ -647,12 +660,21 @@ export default function PaperPatternPage() {
                 className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition shadow-lg cursor-pointer"
               >
                 <Timer className="w-3.5 h-3.5" />
-                <span>Start {globalExamMinutes}-Min Anti-Cheat Timed Test</span>
+                <span>
+                  {globalExamMinutes > 0
+                    ? `Start ${globalExamMinutes}-Min Anti-Cheat Timed Test`
+                    : "Start Anti-Cheat Test (No Time Limit)"}
+                </span>
               </button>
-            ) : (
+            ) : globalExamMinutes > 0 ? (
               <div className="px-4 py-2 bg-red-950 border border-red-600 text-white text-xs font-mono font-black rounded-xl flex items-center gap-2 animate-pulse">
                 <Timer className="w-4 h-4 text-red-400" />
                 <span>TIME LEFT: {formatTime(secondsLeft)}</span>
+              </div>
+            ) : (
+              <div className="px-4 py-2 bg-green-950/80 border border-green-600 text-green-300 text-xs font-mono font-black rounded-xl flex items-center gap-2">
+                <Timer className="w-4 h-4 text-green-400" />
+                <span>NO TIME LIMIT • {formatTime(elapsedSeconds)}</span>
               </div>
             )}
           </div>
