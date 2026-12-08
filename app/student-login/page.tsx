@@ -126,41 +126,20 @@ export default function StudentLoginPage() {
 
     setSearchingRoll(true);
     try {
-      let allStudents: any[] = [];
-
-      // 1. Fetch live from Supabase database
-      try {
-        const res = await fetch("/api/admin/students", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          const apiList = Array.isArray(data) ? data : data?.students;
-          if (Array.isArray(apiList)) {
-            allStudents = apiList.map((st: any) => ({
-              ...st,
-              rollNo: st.rollNo || st.roll_no,
-              fatherName: st.fatherName || st.father_name || "",
-              payment_status: st.payment_status || "Pending",
-            }));
-          }
-        }
-      } catch {}
-
-      // 2. Merge localStorage fallback if present
-      const s1 = localStorage.getItem("mindmory_students");
-      if (s1) {
-        try {
-          const parsed = JSON.parse(s1);
-          if (Array.isArray(parsed)) allStudents = [...allStudents, ...parsed];
-        } catch {}
+      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      if (!res.ok) {
+        setErrorMsg("Unable to connect to database. Please try again.");
+        return;
       }
 
-      const s2 = localStorage.getItem("mindmory_registered_students");
-      if (s2) {
-        try {
-          const custom = JSON.parse(s2);
-          if (Array.isArray(custom)) allStudents = [...allStudents, ...custom];
-        } catch {}
-      }
+      const data = await res.json();
+      const apiList = Array.isArray(data) ? data : data?.students || [];
+      const allStudents = apiList.map((st: any) => ({
+        ...st,
+        rollNo: st.rollNo || st.roll_no,
+        fatherName: st.fatherName || st.father_name || "",
+        payment_status: st.payment_status || "Pending",
+      }));
 
       const found = allStudents.find(
         (st: any) =>

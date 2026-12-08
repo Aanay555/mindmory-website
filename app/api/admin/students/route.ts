@@ -3,14 +3,17 @@ import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 
 function getAdminSupabase() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co";
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const serviceRoleKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "placeholder-key";
-
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
   return createClient(supabaseUrl, serviceRoleKey);
 }
+
+const noCacheHeaders = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 async function isAdminAuthorized() {
   const cookieStore = await cookies();
@@ -22,54 +25,151 @@ async function isAdminAuthorized() {
   );
 }
 
-// 1. GET: Students list from Supabase (Cross-device sync)
+function normalizeStudentRow(st: any) {
+  return {
+    id: st.id,
+    rollNo: st.roll_no || st.rollNo,
+    roll_no: st.roll_no || st.rollNo,
+    name: st.full_name || st.name || "Candidate",
+    full_name: st.full_name || st.name || "Candidate",
+    fatherName: st.father_name || st.fatherName || "",
+    grade: st.grade || "Grade 1",
+    category: st.category || "General Knowledge",
+    school: st.school_name || st.school || "Registered School",
+    school_name: st.school_name || st.school || "Registered School",
+    phone: st.phone || st.whatsapp || "",
+    email: st.email || "",
+    city: st.city || "Karachi",
+    depositSlipName: st.deposit_slip_name || st.depositSlipName || "",
+    depositSlipData: st.deposit_slip_data || st.depositSlipData || null,
+    payment_status: st.payment_status || "Pending",
+    exam_status: st.exam_status || "Pending",
+    obtained_marks: st.obtained_marks ?? null,
+    total_marks: st.total_marks ?? null,
+    testScore:
+      st.obtained_marks !== null && st.obtained_marks !== undefined
+        ? `${st.obtained_marks}/${st.total_marks || 30}`
+        : null,
+    testStatus:
+      st.exam_status === "Completed" ||
+      (st.obtained_marks !== null && st.obtained_marks !== undefined)
+        ? "Completed"
+        : "Pending",
+    registrationDate: st.created_at
+      ? new Date(st.created_at).toLocaleDateString()
+      : "Synced",
+  };
+}
+
+// 1. GET: Fetch all candidates + students from Supabase
 export async function GET() {
   try {
     const supabase = getAdminSupabase();
-    const { data: candidates, error } = await supabase
+    const mergedMap = new Map<string, any>();
+
+    const { data: candidates, error: candError } = await supabase
       .from("candidates")
       .select("*")
       .order("id", { ascending: true });
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (candError) {
+      return NextResponse.json(
+        { error: candError.message, students: [] },
+        { status: 500, headers: noCacheHeaders }
+      );
+    }
+
+    if (Array.isArray(candidates)) {
+      candidates.forEach((st) => {
+        const norm = normalizeStudentRow(st);
+        if (norm.rollNo) mergedMap.set(String(norm.rollNo).toUpperCase(), norm);
+      });
+    }
+
+    // Also include records from 'students' table if present
+    const { data: studentsTable } = await supabase.from("students").select("*");
+    if (Array.isArray(studentsTable)) {
+      studentsTable.forEach((st) => {
+        const norm = normalizeStudentRow(st);
+        if (norm.rollNo) {
+          const key = String(norm.rollNo).toUpperCase();
+          const prev = mergedMap.get(key) || {};
+          mergedMap.set(key, { ...prev, ...norm });
+        }
+      });
     }
 
     return NextResponse.json(
-      { students: candidates || [] },
-      { headers: { "Cache-Control": "no-store" } }
+      { students: Array.from(mergedMap.values()) },
+      { headers: noCacheHeaders }
     );
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server Error", students: [] },
+      { status: 500, headers: noCacheHeaders }
+    );
   }
 }
 
-// 2. POST: Add new student to Supabase
+// 2. POST: Save new candidate directly to Supabase
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const supabase = getAdminSupabase();
 
+    const rollNo = String(body.roll_no || body.rollNo || "").trim().toUpperCase();
+    const fullName = String(body.full_name || body.name || "").trim();
+    const schoolName = String(body.school_name || body.school || "").trim();
+
+    if (!rollNo || !fullName || !schoolName) {
+      return NextResponse.json(
+        { error: "Roll Number, Candidate Name, and School are required." },
+        { status: 400 }
+      );
+    }
+
+    const payload = {
+      roll_no: rollNo,
+      full_name: fullName,
+      name: fullName,
+      father_name: String(body.father_name || body.fatherName || "").trim(),
+      grade: body.grade || "Grade 1",
+      category: body.category || "General Knowledge",
+      school_name: schoolName,
+      school: schoolName,
+      phone: String(body.phone || "").trim(),
+      email: String(body.email || "").trim(),
+      city: String(body.city || "Karachi").trim(),
+      deposit_slip_name: body.deposit_slip_name || null,
+      deposit_slip_data: body.deposit_slip_data || null,
+      payment_status: body.payment_status || "Pending",
+      exam_status: "Pending",
+    };
+
     const { data, error } = await supabase
       .from("candidates")
-      .insert([body])
-      .select();
+      .insert([payload])
+      .select()
+      .single();
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, student: data?.[0] });
+    return NextResponse.json({ success: true, student: normalizeStudentRow(data) });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
   }
 }
 
-// 3. PATCH: Update Student (Fee Status, Candidate Details) - Admin Protected
+// 3. PATCH: Update Student (Fee Status, Details) - Admin Protected
 export async function PATCH(req: Request) {
   try {
     if (!(await isAdminAuthorized())) {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthorized. Please unlock Admin with PIN." },
+        { status: 401 }
+      );
     }
 
     const body = await req.json();
@@ -82,76 +182,69 @@ export async function PATCH(req: Request) {
     const cleanRoll = String(rollNo).trim().toUpperCase();
     const supabase = getAdminSupabase();
 
-    // Check existing row in 'candidates' so we only update valid columns
     const { data: existingCand } = await supabase
       .from("candidates")
-      .select("*")
+      .select("id")
       .eq("roll_no", cleanRoll)
       .maybeSingle();
 
-    let updatedRow = null;
-
-    if (existingCand) {
-      const existingKeys = new Set(Object.keys(existingCand));
-      const candidatePayload: Record<string, any> = {};
-
-      const tryAssign = (possibleCols: string[], val: any) => {
-        if (val === undefined) return;
-        for (const col of possibleCols) {
-          if (existingKeys.has(col)) {
-            candidatePayload[col] = val;
-            break;
-          }
-        }
-      };
-
-      tryAssign(["full_name", "name"], rawUpdates.name ?? rawUpdates.full_name);
-      tryAssign(["father_name", "fatherName"], rawUpdates.fatherName ?? rawUpdates.father_name);
-      tryAssign(["school_name", "school"], rawUpdates.school ?? rawUpdates.school_name);
-      tryAssign(["grade"], rawUpdates.grade);
-      tryAssign(["category"], rawUpdates.category);
-      tryAssign(["phone"], rawUpdates.phone);
-      tryAssign(["city"], rawUpdates.city);
-      tryAssign(["payment_status"], rawUpdates.payment_status);
-
-      if (Object.keys(candidatePayload).length > 0) {
-        const { data, error } = await supabase
-          .from("candidates")
-          .update(candidatePayload)
-          .eq("roll_no", cleanRoll)
-          .select();
-
-        if (error) {
-          return NextResponse.json({ error: error.message }, { status: 500 });
-        }
-        updatedRow = data?.[0] || null;
-      }
-    } else if (rawUpdates.name || rawUpdates.payment_status) {
-      // If base/local record wasn't in Supabase yet, create it so status syncs across devices
-      const insertPayload: Record<string, any> = {
-        roll_no: cleanRoll,
-        full_name: rawUpdates.name || "Candidate",
-        father_name: rawUpdates.fatherName || "",
-        school_name: rawUpdates.school || "Registered School",
-        grade: rawUpdates.grade || "Grade 1",
-        category: rawUpdates.category || "General Knowledge",
-        phone: rawUpdates.phone || "",
-        city: rawUpdates.city || "Karachi",
-        payment_status: rawUpdates.payment_status || "Pending",
-      };
-      const { data } = await supabase.from("candidates").insert([insertPayload]).select();
-      updatedRow = data?.[0] || null;
+    const updatePayload: Record<string, any> = {};
+    if (rawUpdates.name !== undefined || rawUpdates.full_name !== undefined) {
+      const val = rawUpdates.name ?? rawUpdates.full_name;
+      updatePayload.name = val;
+      updatePayload.full_name = val;
+    }
+    if (rawUpdates.fatherName !== undefined || rawUpdates.father_name !== undefined) {
+      updatePayload.father_name = rawUpdates.fatherName ?? rawUpdates.father_name;
+    }
+    if (rawUpdates.school !== undefined || rawUpdates.school_name !== undefined) {
+      const val = rawUpdates.school ?? rawUpdates.school_name;
+      updatePayload.school = val;
+      updatePayload.school_name = val;
+    }
+    if (rawUpdates.grade !== undefined) updatePayload.grade = rawUpdates.grade;
+    if (rawUpdates.category !== undefined) updatePayload.category = rawUpdates.category;
+    if (rawUpdates.phone !== undefined) updatePayload.phone = rawUpdates.phone;
+    if (rawUpdates.city !== undefined) updatePayload.city = rawUpdates.city;
+    if (rawUpdates.payment_status !== undefined) {
+      updatePayload.payment_status = rawUpdates.payment_status;
     }
 
-    // Keep 'students' table synced as well if a matching record exists
-    if (rawUpdates.payment_status) {
+    let resultRow = null;
+
+    if (existingCand) {
+      const { data, error } = await supabase
+        .from("candidates")
+        .update(updatePayload)
+        .eq("roll_no", cleanRoll)
+        .select()
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      resultRow = data;
+    } else {
+      const { data, error } = await supabase
+        .from("candidates")
+        .insert([{ roll_no: cleanRoll, ...updatePayload }])
+        .select()
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      resultRow = data;
+    }
+
+    if (rawUpdates.payment_status !== undefined) {
       await supabase
         .from("students")
         .update({ payment_status: rawUpdates.payment_status })
         .eq("roll_no", cleanRoll);
     }
 
-    return NextResponse.json({ success: true, updated: updatedRow });
+    return NextResponse.json({ success: true, updated: normalizeStudentRow(resultRow) });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
   }
@@ -180,11 +273,7 @@ export async function DELETE(req: Request) {
     const cleanRoll = String(rollNo).trim().toUpperCase();
     const supabase = getAdminSupabase();
 
-    const { error } = await supabase
-      .from("candidates")
-      .delete()
-      .eq("roll_no", cleanRoll);
-
+    const { error } = await supabase.from("candidates").delete().eq("roll_no", cleanRoll);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }

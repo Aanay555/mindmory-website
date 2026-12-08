@@ -35,7 +35,9 @@ const categoriesList = [
 function getInitial100() {
   return Array.from({ length: 100 }, (_, i) => {
     const rollNumber = `MM-2026-${1001 + i}`;
-    const name = baseStudentNames[i % baseStudentNames.length] + (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
+    const name =
+      baseStudentNames[i % baseStudentNames.length] +
+      (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
     const gradeNum = (i % 10) + 1;
     const grade = gradeNum === 10 ? "O Levels / Grade 10" : `Grade ${gradeNum}`;
     const school = schoolList[i % schoolList.length];
@@ -72,10 +74,25 @@ export default function ResultsPage() {
   const [candidateResult, setCandidateResult] = useState<any>(null);
 
   const getAward = (pct: number) => {
-    if (pct >= 90) return { title: "National Gold Distinction Medalist", badge: "bg-amber-950 border-amber-800 text-amber-300" };
-    if (pct >= 75) return { title: "Silver Merit Distinction Certificate", badge: "bg-slate-900 border-slate-700 text-slate-200" };
-    if (pct >= 50) return { title: "Bronze Achiever Certificate", badge: "bg-neutral-900 border-neutral-700 text-amber-500" };
-    return { title: "Official Certificate of Participation", badge: "bg-neutral-900 border-neutral-800 text-neutral-400" };
+    if (pct >= 90)
+      return {
+        title: "National Gold Distinction Medalist",
+        badge: "bg-amber-950 border-amber-800 text-amber-300",
+      };
+    if (pct >= 75)
+      return {
+        title: "Silver Merit Distinction Certificate",
+        badge: "bg-slate-900 border-slate-700 text-slate-200",
+      };
+    if (pct >= 50)
+      return {
+        title: "Bronze Achiever Certificate",
+        badge: "bg-neutral-900 border-neutral-700 text-amber-500",
+      };
+    return {
+      title: "Official Certificate of Participation",
+      badge: "bg-neutral-900 border-neutral-800 text-neutral-400",
+    };
   };
 
   const handleLookup = async (e: React.FormEvent) => {
@@ -98,40 +115,23 @@ export default function ResultsPage() {
       const map = new Map<string, any>();
       getInitial100().forEach((st) => map.set(st.rollNo.toUpperCase(), st));
 
-      // 1. Fetch from localStorage fallback if present
-      if (typeof window !== "undefined") {
-        try {
-          const s1 = localStorage.getItem("mindmory_students");
-          if (s1) {
-            const list1 = JSON.parse(s1);
-            if (Array.isArray(list1)) {
-              list1.forEach((st: any) => {
-                if (st.rollNo) map.set(st.rollNo.toUpperCase(), { ...map.get(st.rollNo.toUpperCase()), ...st });
-              });
-            }
-          }
-          const s2 = localStorage.getItem("mindmory_registered_students");
-          if (s2) {
-            const list2 = JSON.parse(s2);
-            if (Array.isArray(list2)) {
-              list2.forEach((st: any) => {
-                if (st.rollNo) map.set(st.rollNo.toUpperCase(), { ...map.get(st.rollNo.toUpperCase()), ...st });
-              });
-            }
-          }
-        } catch {}
-      }
+      let anyApiSucceeded = false;
 
-      // 2. Fetch live candidate list from Supabase (/api/admin/students)
+      // 1. Fetch live candidate list from Supabase (/api/admin/students)
       try {
         const candRes = await fetch("/api/admin/students", { cache: "no-store" });
         if (candRes.ok) {
+          anyApiSucceeded = true;
           const candData = await candRes.json();
           const list = Array.isArray(candData?.students) ? candData.students : [];
           list.forEach((st: any) => {
             const rNo = String(st.roll_no || st.rollNo || "").toUpperCase();
             if (rNo) {
               const prev = map.get(rNo) || {};
+              const hasMarks =
+                st.obtained_marks !== null && st.obtained_marks !== undefined;
+              const total = Number(st.total_marks) || 30;
+              const obtained = Number(st.obtained_marks) || 0;
               map.set(rNo, {
                 ...prev,
                 rollNo: rNo,
@@ -141,16 +141,28 @@ export default function ResultsPage() {
                 category: st.category || prev.category || "General Knowledge",
                 school: st.school_name || st.school || prev.school || "Registered School",
                 payment_status: st.payment_status || prev.payment_status || "Pending",
+                testStatus:
+                  st.testStatus ||
+                  (st.exam_status === "Completed" || hasMarks
+                    ? "Completed"
+                    : prev.testStatus || "Pending"),
+                testScore:
+                  st.testScore || (hasMarks ? `${obtained}/${total}` : prev.testScore),
+                testPercentage: hasMarks
+                  ? Math.round((obtained / Math.max(total, 1)) * 100)
+                  : prev.testPercentage,
+                awardTitle: st.award_title || prev.awardTitle,
               });
             }
           });
         }
       } catch {}
 
-      // 3. Fetch live exam results from Supabase (/api/results GET & POST)
+      // 2. Fetch live exam results from Supabase (/api/results GET)
       try {
         const resGet = await fetch("/api/results", { cache: "no-store" });
         if (resGet.ok) {
+          anyApiSucceeded = true;
           const resData = await resGet.json();
           const list = Array.isArray(resData?.results) ? resData.results : [];
           list.forEach((r: any) => {
@@ -166,7 +178,11 @@ export default function ResultsPage() {
                 category: r.category || prev.category || "General Knowledge",
                 school: r.school || prev.school || "Registered School",
                 testStatus: "Completed",
-                testScore: r.scoreText || (r.score !== undefined && r.total !== undefined ? `${r.score}/${r.total}` : prev.testScore),
+                testScore:
+                  r.scoreText ||
+                  (r.score !== undefined && r.total !== undefined
+                    ? `${r.score}/${r.total}`
+                    : prev.testScore),
                 testPercentage: r.percentage ?? prev.testPercentage,
               });
             }
@@ -174,19 +190,24 @@ export default function ResultsPage() {
         }
       } catch {}
 
+      // 3. Direct single-candidate lookup from Supabase (/api/results POST)
       try {
         const lookupRes = await fetch("/api/results", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ rollNo: cleanRoll }),
         });
+        if (lookupRes.status !== 500) {
+          anyApiSucceeded = true;
+        }
         if (lookupRes.ok) {
           const lookupData = await lookupRes.json();
           const st = lookupData?.student;
           if (st?.roll_no) {
             const rNo = String(st.roll_no).toUpperCase();
             const prev = map.get(rNo) || {};
-            const hasMarks = st.obtained_marks !== null && st.obtained_marks !== undefined;
+            const hasMarks =
+              st.obtained_marks !== null && st.obtained_marks !== undefined;
             const total = Number(st.total_marks) || 5;
             const obtained = Number(st.obtained_marks) || 0;
             map.set(rNo, {
@@ -194,16 +215,29 @@ export default function ResultsPage() {
               rollNo: rNo,
               name: st.full_name || prev.name || "Candidate",
               grade: st.grade || prev.grade || "Grade 1",
+              category: st.category || prev.category || "General Knowledge",
               school: st.school_name || prev.school || "Registered School",
               payment_status: st.payment_status || prev.payment_status || "Pending",
-              testStatus: st.exam_status === "Completed" || hasMarks ? "Completed" : prev.testStatus || "Pending",
+              testStatus:
+                st.exam_status === "Completed" || hasMarks
+                  ? "Completed"
+                  : prev.testStatus || "Pending",
               testScore: hasMarks ? `${obtained}/${total}` : prev.testScore,
-              testPercentage: hasMarks ? Math.round((obtained / Math.max(total, 1)) * 100) : prev.testPercentage,
+              testPercentage: hasMarks
+                ? Math.round((obtained / Math.max(total, 1)) * 100)
+                : prev.testPercentage,
               awardTitle: st.award_title || prev.awardTitle,
             });
           }
         }
       } catch {}
+
+      if (!anyApiSucceeded) {
+        setSearchError(
+          "Unable to connect to live Supabase database right now. Please try again."
+        );
+        return;
+      }
 
       const found = map.get(cleanRoll);
       if (found) {
@@ -221,7 +255,10 @@ export default function ResultsPage() {
   const handleDownloadMarksheetPdf = () => {
     if (!candidateResult) return;
 
-    const pct = computePercentage(candidateResult.testScore, candidateResult.testPercentage);
+    const pct = computePercentage(
+      candidateResult.testScore,
+      candidateResult.testPercentage
+    );
     const award = candidateResult.awardTitle || getAward(pct).title;
 
     const pdf = new jsPDF({ unit: "mm", format: "a4" });
@@ -281,7 +318,10 @@ export default function ResultsPage() {
     <div className="min-h-screen bg-black text-neutral-100 font-sans selection:bg-red-600 selection:text-white pt-10 pb-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-3xl mx-auto space-y-8">
         {/* Back Link */}
-        <Link href="/" className="inline-flex items-center gap-2 text-xs font-bold text-neutral-400 hover:text-red-500 transition">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-xs font-bold text-neutral-400 hover:text-red-500 transition"
+        >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Home</span>
         </Link>
@@ -305,7 +345,9 @@ export default function ResultsPage() {
           <form onSubmit={handleLookup} className="space-y-3">
             <label className="block text-xs font-bold text-neutral-300 flex justify-between">
               <span>Candidate Roll Number</span>
-              <span className="text-[10px] text-neutral-500 font-mono">e.g. MM-2026-1101 or 1101</span>
+              <span className="text-[10px] text-neutral-500 font-mono">
+                e.g. MM-2026-1101 or 1101
+              </span>
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
@@ -325,7 +367,11 @@ export default function ResultsPage() {
                 disabled={searching}
                 className="px-6 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-red-600/30 shrink-0"
               >
-                {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                {searching ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Search className="w-4 h-4" />
+                )}
                 <span>{searching ? "Searching..." : "Search Gazette"}</span>
               </button>
             </div>
@@ -351,7 +397,9 @@ export default function ResultsPage() {
                   <span className="text-[10px] font-mono text-green-400 font-bold uppercase tracking-widest block">
                     AUTHENTICATED CANDIDATE RECORD
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-black text-white">{candidateResult.name}</h2>
+                  <h2 className="text-xl sm:text-2xl font-black text-white">
+                    {candidateResult.name}
+                  </h2>
                 </div>
               </div>
 
@@ -368,20 +416,34 @@ export default function ResultsPage() {
             {/* Candidate Metadata Strip */}
             <div className="bg-black border border-neutral-850 p-4 rounded-2xl grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-neutral-500 block text-[10px] uppercase font-mono">Roll Number</span>
-                <span className="font-mono font-bold text-red-400 block text-sm">{candidateResult.rollNo}</span>
+                <span className="text-neutral-500 block text-[10px] uppercase font-mono">
+                  Roll Number
+                </span>
+                <span className="font-mono font-bold text-red-400 block text-sm">
+                  {candidateResult.rollNo}
+                </span>
               </div>
               <div>
-                <span className="text-neutral-500 block text-[10px] uppercase font-mono">Class Division</span>
+                <span className="text-neutral-500 block text-[10px] uppercase font-mono">
+                  Class Division
+                </span>
                 <span className="font-bold text-white block">{candidateResult.grade}</span>
               </div>
               <div>
-                <span className="text-neutral-500 block text-[10px] uppercase font-mono">Category</span>
-                <span className="font-bold text-amber-400 block">{candidateResult.category}</span>
+                <span className="text-neutral-500 block text-[10px] uppercase font-mono">
+                  Category
+                </span>
+                <span className="font-bold text-amber-400 block">
+                  {candidateResult.category}
+                </span>
               </div>
               <div>
-                <span className="text-neutral-500 block text-[10px] uppercase font-mono">Institution</span>
-                <span className="font-bold text-neutral-300 truncate block">{candidateResult.school}</span>
+                <span className="text-neutral-500 block text-[10px] uppercase font-mono">
+                  Institution
+                </span>
+                <span className="font-bold text-neutral-300 truncate block">
+                  {candidateResult.school}
+                </span>
               </div>
             </div>
 
@@ -390,36 +452,59 @@ export default function ResultsPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-black border border-neutral-850 p-4 rounded-2xl text-center space-y-1">
-                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">Marks Secured</span>
-                    <span className="text-3xl font-black font-mono text-red-500">{candidateResult.testScore}</span>
+                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">
+                      Marks Secured
+                    </span>
+                    <span className="text-3xl font-black font-mono text-red-500">
+                      {candidateResult.testScore}
+                    </span>
                     <span className="text-[11px] text-neutral-400 block">Marks Obtained</span>
                   </div>
 
                   <div className="bg-black border border-neutral-850 p-4 rounded-2xl text-center space-y-1">
-                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">Performance Rate</span>
+                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">
+                      Performance Rate
+                    </span>
                     <span className="text-3xl font-black font-mono text-green-400">
-                      {computePercentage(candidateResult.testScore, candidateResult.testPercentage)}%
+                      {computePercentage(
+                        candidateResult.testScore,
+                        candidateResult.testPercentage
+                      )}
+                      %
                     </span>
                     <span className="text-[11px] text-neutral-400 block">Accuracy</span>
                   </div>
 
                   <div className="bg-black border border-neutral-850 p-4 rounded-2xl text-center space-y-1">
-                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">Secretariat Status</span>
-                    <span className="text-base font-black text-white pt-2 block">Officially Verified</span>
+                    <span className="text-[10px] text-neutral-500 uppercase font-mono block">
+                      Secretariat Status
+                    </span>
+                    <span className="text-base font-black text-white pt-2 block">
+                      Officially Verified
+                    </span>
                     <span className="text-[11px] text-green-400 block">Gazette Recorded</span>
                   </div>
                 </div>
 
                 {(() => {
-                  const pct = computePercentage(candidateResult.testScore, candidateResult.testPercentage);
+                  const pct = computePercentage(
+                    candidateResult.testScore,
+                    candidateResult.testPercentage
+                  );
                   const aw = getAward(pct);
                   return (
-                    <div className={`p-4 rounded-2xl border flex items-center justify-between ${aw.badge}`}>
+                    <div
+                      className={`p-4 rounded-2xl border flex items-center justify-between ${aw.badge}`}
+                    >
                       <div className="flex items-center gap-2.5">
                         <Award className="w-5 h-5 shrink-0" />
                         <div>
-                          <span className="text-[10px] uppercase font-mono font-bold block">HONOR &amp; APPRAISAL STATUS</span>
-                          <span className="text-sm font-black text-white">{candidateResult.awardTitle || aw.title}</span>
+                          <span className="text-[10px] uppercase font-mono font-bold block">
+                            HONOR &amp; APPRAISAL STATUS
+                          </span>
+                          <span className="text-sm font-black text-white">
+                            {candidateResult.awardTitle || aw.title}
+                          </span>
                         </div>
                       </div>
                       <span className="text-[10px] font-mono font-bold uppercase tracking-widest bg-black/40 px-2.5 py-1 rounded">

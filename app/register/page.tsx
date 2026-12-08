@@ -18,11 +18,13 @@ import {
   Laptop,
   Download,
   FileText,
+  AlertCircle,
 } from "lucide-react";
 
 export default function RegisterPage() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [issuedRollNo, setIssuedRollNo] = useState("");
   const [whatsappHelpline, setWhatsappHelpline] = useState("923333400000");
   const [feeAmount, setFeeAmount] = useState(1100);
@@ -43,17 +45,17 @@ export default function RegisterPage() {
   const [depositSlipData, setDepositSlipData] = useState<string>("");
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("mindmory_site_settings");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.whatsapp) setWhatsappHelpline(parsed.whatsapp.replace(/[^0-9]/g, ""));
+    fetch("/api/settings", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((parsed) => {
+        if (!parsed) return;
+        if (parsed.whatsapp) setWhatsappHelpline(String(parsed.whatsapp).replace(/[^0-9]/g, ""));
         if (parsed.fee) {
           const parsedFee = Number(parsed.fee);
           setFeeAmount(parsedFee === 1500 ? 1100 : parsedFee);
         }
-      }
-    } catch {}
+      })
+      .catch(() => {});
   }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -68,8 +70,8 @@ export default function RegisterPage() {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      alert("Please upload a Bank Deposit Slip smaller than 5MB (JPG, PNG, or PDF).");
+    if (file.size > 3 * 1024 * 1024) {
+      alert("Please upload a Bank Deposit Slip smaller than 3MB (JPG, PNG, or PDF).");
       e.target.value = "";
       return;
     }
@@ -99,6 +101,7 @@ export default function RegisterPage() {
     setDepositSlipName("");
     setDepositSlipData("");
     setSubmitted(false);
+    setSubmitError("");
     setIssuedRollNo("");
   };
 
@@ -106,86 +109,64 @@ export default function RegisterPage() {
     e.preventDefault();
     if (isSubmitting) return;
     setIsSubmitting(true);
-
-    let allStudents: any[] = [];
-    try {
-      const res = await fetch("/api/admin/students", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.students)) allStudents = data.students;
-      }
-    } catch {}
+    setSubmitError("");
 
     try {
-      const stored = localStorage.getItem("mindmory_students");
-      if (stored) {
-        const local = JSON.parse(stored);
-        if (Array.isArray(local)) allStudents = [...allStudents, ...local];
+      const listRes = await fetch("/api/admin/students", { cache: "no-store" });
+      if (!listRes.ok) {
+        const errData = await listRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Unable to connect to database.");
       }
-    } catch {}
 
-    let maxNum = 1100;
-    allStudents.forEach((st: any) => {
-      const rNo = st.rollNo || st.roll_no || "";
-      const m = rNo.match(/MM-2026-(\d+)/);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        if (n > maxNum) maxNum = n;
-      }
-    });
+      const listData = await listRes.json();
+      const allStudents = Array.isArray(listData?.students) ? listData.students : [];
 
-    const nextRollNumber = `MM-2026-${maxNum + 1}`;
-    const fullSchoolWhatsApp = `${formData.countryCode} ${formData.schoolPhone.trim()}`;
+      let maxNum = 1100;
+      allStudents.forEach((st: any) => {
+        const rNo = st.rollNo || st.roll_no || "";
+        const m = rNo.match(/MM-2026-(\d+)/);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      });
 
-    const dbPayload = {
-      roll_no: nextRollNumber,
-      name: formData.candidateName.trim(),
-      father_name: formData.fatherName.trim(),
-      grade: formData.grade,
-      category: formData.discipline,
-      school: formData.schoolName.trim(),
-      phone: fullSchoolWhatsApp,
-      email: formData.schoolEmail.trim(),
-      city: formData.city.trim(),
-      payment_status: "Pending",
-    };
+      const nextRollNumber = `MM-2026-${maxNum + 1}`;
+      const fullSchoolWhatsApp = `${formData.countryCode} ${formData.schoolPhone.trim()}`;
 
-    try {
-      await fetch("/api/admin/students", {
+      const dbPayload = {
+        roll_no: nextRollNumber,
+        name: formData.candidateName.trim(),
+        father_name: formData.fatherName.trim(),
+        grade: formData.grade,
+        category: formData.discipline,
+        school: formData.schoolName.trim(),
+        phone: fullSchoolWhatsApp,
+        email: formData.schoolEmail.trim(),
+        city: formData.city.trim(),
+        deposit_slip_name: depositSlipName || null,
+        deposit_slip_data: depositSlipData || null,
+        payment_status: "Pending",
+      };
+
+      const saveRes = await fetch("/api/admin/students", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(dbPayload),
       });
-    } catch {}
 
-    const newStudentProfile = {
-      id: "std_" + Date.now(),
-      rollNo: nextRollNumber,
-      name: dbPayload.name,
-      fatherName: dbPayload.father_name,
-      grade: dbPayload.grade,
-      category: dbPayload.category,
-      school: dbPayload.school,
-      phone: dbPayload.phone,
-      email: dbPayload.email,
-      city: dbPayload.city,
-      depositSlipName: depositSlipName || "Not Uploaded",
-      depositSlipData: depositSlipData || null,
-      payment_status: "Pending",
-      testScore: null,
-      testStatus: "Pending",
-      registrationDate: new Date().toLocaleDateString(),
-    };
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok) {
+        throw new Error(saveData.error || "Failed to save candidate into database.");
+      }
 
-    try {
-      const existing = JSON.parse(localStorage.getItem("mindmory_students") || "[]");
-      existing.push(newStudentProfile);
-      localStorage.setItem("mindmory_students", JSON.stringify(existing));
-    } catch {}
-
-    setIssuedRollNo(nextRollNumber);
-    setSubmitted(true);
-    setIsSubmitting(false);
+      setIssuedRollNo(nextRollNumber);
+      setSubmitted(true);
+    } catch (err: any) {
+      setSubmitError(err.message || "Database error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const waMessage = `Hello MINDMORY Secretariat, our institution has registered a candidate:
@@ -246,19 +227,12 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href="/mindmory-registration-form.pdf"
-              download="MINDMORY-Registration-Form-2026.pdf"
+            <Link
+              href="/downloads"
               className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition shadow-lg shadow-red-600/30"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download Form (PDF)</span>
-            </a>
-            <Link
-              href="/downloads"
-              className="px-3.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 font-bold rounded-xl text-xs transition"
-            >
-              All Downloads
             </Link>
           </div>
         </div>
@@ -274,7 +248,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   </div>
                   <div>
                     <span className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-bold block">
-                      SEAT RESERVED • VERIFICATION PENDING
+                      SAVED TO CLOUD DATABASE • VERIFICATION PENDING
                     </span>
                     <h3 className="text-base font-black text-white">
                       Candidate Provisional Slip Issued
@@ -283,7 +257,6 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 </div>
               </div>
 
-              {/* SLIP CARD */}
               <div className="bg-black border border-neutral-800 p-6 rounded-2xl space-y-4">
                 <div className="flex justify-between items-start border-b border-neutral-900 pb-3">
                   <div>
@@ -333,14 +306,13 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 </div>
               </div>
 
-              {/* FEE INSTRUCTIONS */}
               <div className="bg-neutral-900/70 border border-neutral-800 p-5 rounded-2xl space-y-3">
                 <div className="flex items-center gap-2 text-white font-bold text-xs">
                   <FileCheck2 className="w-4 h-4 text-red-500" />
                   <span>Next Step: Secretariat Fee Verification</span>
                 </div>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Entry fee per candidate is <strong className="text-white">PKR {feeAmount}</strong>. Forward your filled form or bank deposit slip directly to our official Secretariat WhatsApp desk or mailing address for verification:
+                  Entry fee per candidate is <strong className="text-white">PKR {feeAmount}</strong>. Forward your filled form or bank deposit slip directly to our official Secretariat WhatsApp desk for verification:
                 </p>
 
                 <div className="pt-1 flex flex-wrap items-center gap-3">
@@ -377,6 +349,13 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5 text-xs text-left">
+              {submitError && (
+                <div className="bg-red-950/80 border border-red-700 text-red-200 p-4 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
@@ -480,7 +459,6 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 </div>
               </div>
 
-              {/* SCHOOL-ONLY CONTACT FIELDS WITH COUNTRY CODE */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
@@ -530,7 +508,6 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 </div>
               </div>
 
-              {/* BANK DEPOSIT SLIP UPLOAD */}
               <div>
                 <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                   <Upload className="w-3.5 h-3.5 text-amber-500" />
@@ -555,7 +532,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <div className="bg-neutral-900/60 border border-neutral-850 p-4 rounded-2xl flex items-start gap-3">
                 <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                 <p className="text-[11px] text-neutral-400 leading-relaxed">
-                  Fee per candidate is <span className="text-white font-bold">PKR {feeAmount}</span>. Submission generates an official candidate slip in Pending status. Once verified by Admin, test access is enabled.
+                  Fee per candidate is <span className="text-white font-bold">PKR {feeAmount}</span>. Submission saves directly to the central database in Pending status. Once verified by Admin, test access is enabled.
                 </p>
               </div>
 

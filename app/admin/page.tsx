@@ -30,6 +30,8 @@ import {
   Trophy,
   Download,
   KeyRound,
+  LogOut,
+  Clock,
 } from "lucide-react";
 
 const baseStudentNames = [
@@ -74,7 +76,9 @@ interface ParsedMCQ {
 function getInitial100() {
   return Array.from({ length: 100 }, (_, i) => {
     const rollNumber = `MM-2026-${1001 + i}`;
-    const name = baseStudentNames[i % baseStudentNames.length] + (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
+    const name =
+      baseStudentNames[i % baseStudentNames.length] +
+      (i >= 25 ? ` (${Math.floor(i / 25) + 1})` : "");
     const gradeNum = (i % 10) + 1;
     const grade = gradeNum === 10 ? "O Levels / Grade 10" : `Grade ${gradeNum}`;
     const school = schoolList[i % schoolList.length];
@@ -116,7 +120,8 @@ const defaultDisciplines = [
       "Scientific breakthroughs, technology, AI & inventions.",
       "Competitive speed MCQs & critical problem-solving.",
     ],
-    extraNotice: "Paper will be conducted exclusively in English. 30 MCQs with 15 minutes test duration.",
+    extraNotice:
+      "Paper will be conducted exclusively in English. 30 MCQs with customizable test duration.",
   },
   {
     id: "art",
@@ -135,7 +140,8 @@ const defaultDisciplines = [
       "Anatomy proportions, architectural framing & contrast mastery.",
       "Portfolio evaluation under national jury standards.",
     ],
-    extraNotice: "Drawing sheets will be supplied by Secretariat. Students must bring their own colors and pencil kit.",
+    extraNotice:
+      "Drawing sheets will be supplied by Secretariat. Students must bring their own colors and pencil kit.",
   },
 ];
 
@@ -182,7 +188,9 @@ function parseBulkMCQs(rawText: string, defaultPart: string): ParsedMCQ[] {
       continue;
     }
 
-    const ansMatch = line.match(/^(?:ans(?:wer)?|correct(?:\s*answer)?|key)\s*[\:\-\=]\s*[\(\[]?([a-dA-D])/i);
+    const ansMatch = line.match(
+      /^(?:ans(?:wer)?|correct(?:\s*answer)?|key)\s*[\:\-\=]\s*[\(\[]?([a-dA-D])/i
+    );
     if (ansMatch) {
       currentCorrect = ansMatch[1].toLowerCase();
       flushQuestion();
@@ -274,26 +282,18 @@ export default function AdminPortalPage() {
   const [examDate, setExamDate] = useState("15 January 2027");
   const [resultsDate, setResultsDate] = useState("25 January 2027");
   const [fee, setFee] = useState<number>(1100);
+  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(15);
   const [whatsapp, setWhatsapp] = useState("923333400000");
   const [adminPin, setAdminPin] = useState("");
   const [recoveryQuestion, setRecoveryQuestion] = useState("What is the Secretariat Recovery Key?");
   const [recoveryAnswer, setRecoveryAnswer] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
 
-  useEffect(() => {
-    // 1. Check active admin session cookie
-    fetch("/api/settings?check_session=1", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.authenticated) setIsUnlocked(true);
-      })
-      .catch(() => {});
-
-    // 2. Load cloud settings from Supabase
-    fetch("/api/settings", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((parsed) => {
-        if (!parsed) return;
+  const loadCloudData = async () => {
+    try {
+      const sRes = await fetch("/api/settings", { cache: "no-store" });
+      if (sRes.ok) {
+        const parsed = await sRes.json();
         if (parsed.deadline) setDeadline(parsed.deadline);
         if (parsed.examDate) setExamDate(parsed.examDate);
         if (parsed.resultsDate) setResultsDate(parsed.resultsDate);
@@ -301,44 +301,48 @@ export default function AdminPortalPage() {
           const parsedFee = Number(parsed.fee);
           setFee(parsedFee === 1500 ? 1100 : parsedFee);
         }
+        if (parsed.examDurationMinutes) {
+          const mins = Number(parsed.examDurationMinutes);
+          if (mins > 0) {
+            setExamDurationMinutes(mins);
+            setUploadDuration(`${mins} minutes`);
+          }
+        }
         if (parsed.whatsapp) setWhatsapp(parsed.whatsapp);
         if (parsed.recoveryQuestion) setRecoveryQuestion(parsed.recoveryQuestion);
-      })
-      .catch(() => {});
+      }
+    } catch {}
 
-    // 3. Load cloud syllabus disciplines
-    fetch("/api/settings?key=disciplines", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
+    try {
+      const dRes = await fetch("/api/settings?key=disciplines", { cache: "no-store" });
+      if (dRes.ok) {
+        const data = await dRes.json();
         if (Array.isArray(data?.value) && data.value.length > 0) {
           setDisciplines(data.value);
-          return;
         }
-        try {
-          const storedDisc = localStorage.getItem("mindmory_disciplines");
-          if (storedDisc) {
-            const parsed = JSON.parse(storedDisc);
-            if (Array.isArray(parsed) && parsed.length > 0) setDisciplines(parsed);
-          }
-        } catch {}
-      })
-      .catch(() => {});
+      }
+    } catch {}
 
-    // 4. Load cloud custom papers
-    fetch("/api/settings?key=custom_papers", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
+    try {
+      const pRes = await fetch("/api/settings?key=custom_papers", { cache: "no-store" });
+      if (pRes.ok) {
+        const data = await pRes.json();
         if (data?.value && typeof data.value === "object") {
           setCustomPapersMap(data.value);
-          return;
         }
-        try {
-          const savedPapers = localStorage.getItem("mindmory_custom_papers");
-          if (savedPapers) setCustomPapersMap(JSON.parse(savedPapers));
-        } catch {}
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetch("/api/settings?check_session=1", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated) setIsUnlocked(true);
       })
       .catch(() => {});
 
+    loadCloudData();
     loadMergedStudents();
   }, []);
 
@@ -346,99 +350,69 @@ export default function AdminPortalPage() {
     setIsRefreshing(true);
     try {
       const base100 = getInitial100();
-      let mainStored: any[] = [];
-      let customRegistered: any[] = [];
       let apiStudents: any[] = [];
       let apiResults: any[] = [];
-      let localResults: any[] = [];
 
-      try {
-        const res = await fetch("/api/admin/students", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) apiStudents = data;
-          else if (Array.isArray(data?.students)) apiStudents = data.students;
-        }
-      } catch {}
+      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) apiStudents = data;
+        else if (Array.isArray(data?.students)) apiStudents = data.students;
+      }
 
-      try {
-        const resR = await fetch("/api/results", { cache: "no-store" });
-        if (resR.ok) {
-          const dataR = await resR.json();
-          if (Array.isArray(dataR)) apiResults = dataR;
-          else if (Array.isArray(dataR?.results)) apiResults = dataR.results;
-        }
-      } catch {}
-
-      try {
-        const s1 = localStorage.getItem("mindmory_students");
-        if (s1) mainStored = JSON.parse(s1);
-      } catch {}
-
-      try {
-        const s2 = localStorage.getItem("mindmory_registered_students");
-        if (s2) customRegistered = JSON.parse(s2);
-      } catch {}
-
-      try {
-        const s3 = localStorage.getItem("mindmory_exam_results");
-        if (s3) localResults = JSON.parse(s3);
-      } catch {}
+      const resR = await fetch("/api/results", { cache: "no-store" });
+      if (resR.ok) {
+        const dataR = await resR.json();
+        if (Array.isArray(dataR)) apiResults = dataR;
+        else if (Array.isArray(dataR?.results)) apiResults = dataR.results;
+      }
 
       const studentsMap = new Map<string, any>();
       base100.forEach((st) => studentsMap.set(st.rollNo.toUpperCase(), st));
 
-      [mainStored, customRegistered, apiStudents].forEach((list) => {
-        if (Array.isArray(list)) {
-          list.forEach((st) => {
-            const rNo = st.rollNo || st.roll_no;
-            if (rNo) {
-              const key = String(rNo).toUpperCase();
-              const current = studentsMap.get(key) || {};
-              studentsMap.set(key, {
-                ...current,
-                ...st,
-                rollNo: rNo,
-                name: st.full_name || st.name || current.name || "Candidate",
-                fatherName: st.fatherName || st.father_name || current.fatherName || "",
-                school: st.school_name || st.school || current.school || "Registered School",
-                depositSlipData: st.depositSlipData || st.deposit_slip_data || current.depositSlipData,
-                depositSlipName: st.depositSlipName || st.deposit_slip_name || current.depositSlipName,
-                payment_status: st.payment_status || current.payment_status || "Pending",
-              });
-            }
+      apiStudents.forEach((st) => {
+        const rNo = st.rollNo || st.roll_no;
+        if (rNo) {
+          const key = String(rNo).toUpperCase();
+          const current = studentsMap.get(key) || {};
+          studentsMap.set(key, {
+            ...current,
+            ...st,
+            rollNo: rNo,
+            name: st.full_name || st.name || current.name || "Candidate",
+            fatherName: st.fatherName || st.father_name || current.fatherName || "",
+            school: st.school_name || st.school || current.school || "Registered School",
+            depositSlipData: st.depositSlipData || st.deposit_slip_data || current.depositSlipData,
+            depositSlipName: st.depositSlipName || st.deposit_slip_name || current.depositSlipName,
+            payment_status: st.payment_status || current.payment_status || "Pending",
           });
         }
       });
 
-      [localResults, apiResults].forEach((resList) => {
-        if (Array.isArray(resList)) {
-          resList.forEach((r) => {
-            const rNo = r.rollNo || r.roll_no;
-            if (rNo) {
-              const key = String(rNo).toUpperCase();
-              const current = studentsMap.get(key) || {
-                rollNo: rNo,
-                name: r.name || "Candidate",
-                fatherName: r.fatherName || "",
-                grade: r.grade || "Grade 1",
-                category: r.category || "General Knowledge",
-                school: r.school || "Registered School",
-                payment_status: "Approved",
-              };
-              const scoreDisplay =
-                r.scoreText ||
-                (r.score !== undefined && r.total !== undefined
-                  ? `${r.score}/${r.total}`
-                  : current.testScore);
-              studentsMap.set(key, {
-                ...current,
-                testStatus: "Completed",
-                testScore: scoreDisplay,
-                testPercentage: r.percentage ?? current.testPercentage,
-                submittedAt: r.submittedAt || current.submittedAt,
-              });
-            }
+      apiResults.forEach((r) => {
+        const rNo = r.rollNo || r.roll_no;
+        if (rNo) {
+          const key = String(rNo).toUpperCase();
+          const current = studentsMap.get(key) || {
+            rollNo: rNo,
+            name: r.name || "Candidate",
+            fatherName: r.fatherName || "",
+            grade: r.grade || "Grade 1",
+            category: r.category || "General Knowledge",
+            school: r.school || "Registered School",
+            payment_status: "Approved",
+          };
+          const scoreDisplay =
+            r.scoreText ||
+            (r.score !== undefined && r.total !== undefined
+              ? `${r.score}/${r.total}`
+              : current.testScore);
+          studentsMap.set(key, {
+            ...current,
+            testStatus: "Completed",
+            testScore: scoreDisplay,
+            testPercentage: r.percentage ?? current.testPercentage,
+            submittedAt: r.submittedAt || current.submittedAt,
           });
         }
       });
@@ -451,24 +425,32 @@ export default function AdminPortalPage() {
       });
 
       setStudents(mergedList);
-      try {
-        localStorage.setItem("mindmory_students", JSON.stringify(mergedList));
-      } catch {}
     } catch {
+      alert("Failed to load live records from Supabase.");
     } finally {
-      setTimeout(() => setIsRefreshing(false), 300);
+      setTimeout(() => setIsRefreshing(false), 250);
+    }
+  };
+
+  const handleAdminLogout = async (redirectHome = false) => {
+    try {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }),
+      });
+    } catch {}
+    document.cookie = "admin_session=; path=/; max-age=0";
+    setIsUnlocked(false);
+    setPinInput("");
+    setPinError("");
+    if (redirectHome) {
+      window.location.href = "/";
     }
   };
 
   const handleUpdateFeeStatus = async (rollNo: string, newStatus: string) => {
     const target = students.find((st) => st.rollNo.toUpperCase() === rollNo.toUpperCase());
-    const updated = students.map((st) =>
-      st.rollNo.toUpperCase() === rollNo.toUpperCase() ? { ...st, payment_status: newStatus } : st
-    );
-    setStudents(updated);
-    try {
-      localStorage.setItem("mindmory_students", JSON.stringify(updated));
-    } catch {}
 
     try {
       const res = await fetch("/api/admin/students", {
@@ -486,11 +468,29 @@ export default function AdminPortalPage() {
           city: target?.city,
         }),
       });
+
       if (res.status === 401) {
-        alert("Session expired. Please re-enter Admin PIN to sync changes to database.");
+        alert("Admin session expired. Please unlock with PIN again.");
         setIsUnlocked(false);
+        return;
       }
-    } catch {}
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`Database update failed: ${err.error || "Unknown error"}`);
+        return;
+      }
+
+      setStudents((prev) =>
+        prev.map((st) =>
+          st.rollNo.toUpperCase() === rollNo.toUpperCase()
+            ? { ...st, payment_status: newStatus }
+            : st
+        )
+      );
+    } catch {
+      alert("Network error while updating fee status in Supabase.");
+    }
   };
 
   const handleOpenEdit = (student: any) => {
@@ -522,39 +522,56 @@ export default function AdminPortalPage() {
       payment_status: editFormData.payment_status,
     };
 
-    const updated = students.map((st) =>
-      st.rollNo === editingCandidate.rollNo ? { ...st, ...cleanUpdate } : st
-    );
-
-    setStudents(updated);
     try {
-      localStorage.setItem("mindmory_students", JSON.stringify(updated));
-    } catch {}
-
-    try {
-      await fetch("/api/admin/students", {
+      const res = await fetch("/api/admin/students", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rollNo: editingCandidate.rollNo, ...cleanUpdate }),
       });
-    } catch {}
 
-    setEditingCandidate(null);
+      if (res.status === 401) {
+        alert("Session expired. Please unlock Admin again.");
+        setIsUnlocked(false);
+        return;
+      }
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`Save failed: ${err.error || "Database error"}`);
+        return;
+      }
+
+      setStudents((prev) =>
+        prev.map((st) => (st.rollNo === editingCandidate.rollNo ? { ...st, ...cleanUpdate } : st))
+      );
+      setEditingCandidate(null);
+    } catch {
+      alert("Network error while saving candidate changes.");
+    }
   };
 
   const handleDeleteCandidate = async (rollNo: string) => {
     if (!confirm(`Are you sure you want to delete candidate ${rollNo}?`)) return;
-    const updated = students.filter((s) => s.rollNo !== rollNo);
-    setStudents(updated);
-    try {
-      localStorage.setItem("mindmory_students", JSON.stringify(updated));
-    } catch {}
 
     try {
-      await fetch(`/api/admin/students?rollNo=${encodeURIComponent(rollNo)}`, {
+      const res = await fetch(`/api/admin/students?rollNo=${encodeURIComponent(rollNo)}`, {
         method: "DELETE",
       });
-    } catch {}
+      if (res.status === 401) {
+        alert("Session expired. Please unlock Admin again.");
+        setIsUnlocked(false);
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`Delete failed: ${err.error || "Database error"}`);
+        return;
+      }
+
+      setStudents((prev) => prev.filter((s) => s.rollNo !== rollNo));
+    } catch {
+      alert("Network error while deleting candidate.");
+    }
   };
 
   const handleExportMasterResultsPDF = (records: any[]) => {
@@ -659,6 +676,26 @@ Ans: b`;
     setParsedPreview(parseBulkMCQs(sample, `${uploadSubject} — Section A`));
   };
 
+  const handleLoadSavedPaperToEditor = () => {
+    const existing = customPapersMap[selectedUploadGrade];
+    if (!existing || !Array.isArray(existing.questions) || existing.questions.length === 0) {
+      alert("No custom published paper found for this grade yet. Paste your MCQs below to publish.");
+      return;
+    }
+
+    const formatted = existing.questions
+      .map((q: ParsedMCQ, idx: number) => {
+        const opts = (q.options || []).join("\n");
+        return `${idx + 1}. ${q.q}\n${opts}\nAns: ${q.correct}`;
+      })
+      .join("\n\n");
+
+    setUploadSubject(existing.subject || "General Knowledge");
+    setUploadDuration(existing.duration || `${examDurationMinutes} minutes`);
+    setRawMcqText(formatted);
+    setParsedPreview(existing.questions);
+  };
+
   const handlePreviewMCQs = () => {
     const parsed = parseBulkMCQs(rawMcqText, `${uploadSubject} — Section A`);
     setParsedPreview(parsed);
@@ -703,49 +740,57 @@ Ans: b`;
       },
     };
 
-    setCustomPapersMap(updatedPapers);
-    try {
-      localStorage.setItem("mindmory_custom_papers", JSON.stringify(updatedPapers));
-    } catch {}
-
     try {
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key: "custom_papers", value: updatedPapers }),
       });
-      if (!res.ok) {
-        alert("Failed to sync paper to cloud. Please verify Admin session.");
+
+      if (res.status === 401) {
+        alert("Admin session expired. Please re-unlock with your PIN.");
+        setIsUnlocked(false);
         return;
       }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(`Failed to save paper to Supabase: ${data.error || "Database error"}`);
+        return;
+      }
+
+      setCustomPapersMap(updatedPapers);
+      setPaperUploadSuccess(
+        `Published ${combined.length} MCQs for ${gradeObj.label} (${uploadSubject}) to Cloud! Live across all browsers & devices.`
+      );
+      setRawMcqText("");
+      setParsedPreview([]);
+      setTimeout(() => setPaperUploadSuccess(""), 5000);
     } catch {
       alert("Network error while publishing paper to cloud.");
-      return;
     }
-
-    setPaperUploadSuccess(
-      `Published ${combined.length} MCQs for ${gradeObj.label} (${uploadSubject}) to Cloud! Live across all browsers & devices.`
-    );
-    setRawMcqText("");
-    setParsedPreview([]);
-    setTimeout(() => setPaperUploadSuccess(""), 5000);
   };
 
   const handleResetGradePaper = async (gradeId: string) => {
     if (!confirm("Reset this grade back to the default 30 sample MCQs?")) return;
     const copy = { ...customPapersMap };
     delete copy[gradeId];
-    setCustomPapersMap(copy);
+
     try {
-      localStorage.setItem("mindmory_custom_papers", JSON.stringify(copy));
-    } catch {}
-    try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key: "custom_papers", value: copy }),
       });
-    } catch {}
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`Reset failed: ${err.error || "Database error"}`);
+        return;
+      }
+      setCustomPapersMap(copy);
+    } catch {
+      alert("Network error while resetting paper.");
+    }
   };
 
   const handleOpenDisciplineEdit = (disc: any) => {
@@ -785,32 +830,37 @@ Ans: b`;
       return d;
     });
 
-    setDisciplines(updated);
     try {
-      localStorage.setItem("mindmory_disciplines", JSON.stringify(updated));
-    } catch {}
-
-    try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key: "disciplines", value: updated }),
       });
-    } catch {}
-
-    setEditingDiscipline(null);
-    setSyllabusSaved(true);
-    setTimeout(() => setSyllabusSaved(false), 3000);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`Failed to save syllabus: ${err.error || "Database error"}`);
+        return;
+      }
+      setDisciplines(updated);
+      setEditingDiscipline(null);
+      setSyllabusSaved(true);
+      setTimeout(() => setSyllabusSaved(false), 3000);
+    } catch {
+      alert("Network error while saving syllabus.");
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSettingsSaved(false);
+
     const payload = {
       action: "save_settings",
       deadline,
       examDate,
       resultsDate,
       fee,
+      examDurationMinutes: Number(examDurationMinutes) || 15,
       whatsapp: whatsapp.replace(/[^0-9]/g, ""),
       adminPin: adminPin.trim() || undefined,
       recoveryQuestion: recoveryQuestion.trim() || undefined,
@@ -824,25 +874,21 @@ Ans: b`;
         body: JSON.stringify(payload),
       });
 
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        alert("Session expired. Please re-unlock Admin with your current PIN.");
+        setIsUnlocked(false);
+        return;
+      }
       if (!res.ok) {
-        alert("Failed to save settings to cloud. Please re-unlock Admin.");
+        alert(`Failed to save settings to Supabase: ${data.error || "Database error"}`);
         return;
       }
 
-      localStorage.setItem(
-        "mindmory_site_settings",
-        JSON.stringify({
-          deadline,
-          examDate,
-          resultsDate,
-          fee,
-          whatsapp: payload.whatsapp,
-        })
-      );
       setAdminPin("");
       setRecoveryAnswer("");
       setSettingsSaved(true);
-      setTimeout(() => setSettingsSaved(false), 3000);
+      await loadCloudData();
     } catch {
       alert("Network error while saving settings.");
     }
@@ -862,9 +908,10 @@ Ans: b`;
       if (!res.ok) {
         setPinError(data.error || "Invalid PIN.");
       } else {
-        document.cookie = "admin_session=authenticated; path=/; max-age=86400";
         setIsUnlocked(true);
         setPinInput("");
+        loadCloudData();
+        loadMergedStudents();
       }
     } catch {
       setPinError("Unable to verify PIN right now.");
@@ -900,8 +947,9 @@ Ans: b`;
         setRecoveryAnswerInput("");
         setNewResetPin("");
         setRecoveryMessage("");
-        document.cookie = "admin_session=authenticated; path=/; max-age=86400";
         setIsUnlocked(true);
+        loadCloudData();
+        loadMergedStudents();
       }, 900);
     } catch {
       setRecoveryError("Network error while resetting PIN.");
@@ -1089,18 +1137,41 @@ Ans: b`;
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2 flex-wrap">
               <span>MINDMORY Secretariat Admin Dashboard</span>
               <span className="text-[10px] font-mono font-bold uppercase bg-red-950 border border-red-800 text-red-400 px-2.5 py-0.5 rounded-full">
-                Cloud Synced
+                Live Supabase Sync
               </span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={loadMergedStudents}
               className="px-3.5 py-2 bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-neutral-300 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-red-500 ${isRefreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-red-500 ${isRefreshing ? "animate-spin" : ""}`}
+              />
               <span>Refresh Records</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAdminLogout(false)}
+              className="px-3.5 py-2 bg-amber-950/70 hover:bg-amber-900/80 border border-amber-700 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-amber-300 cursor-pointer"
+              title="Clear Admin session and show PIN screen"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock Admin</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAdminLogout(true)}
+              className="px-3.5 py-2 bg-red-950/70 hover:bg-red-900/80 border border-red-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-red-300 cursor-pointer"
+              title="Lock Admin session and return to Home"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Lock &amp; Exit</span>
             </button>
           </div>
         </div>
@@ -1109,7 +1180,9 @@ Ans: b`;
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
             <div>
-              <span className="text-[10px] font-mono text-neutral-500 uppercase block">Total Roster</span>
+              <span className="text-[10px] font-mono text-neutral-500 uppercase block">
+                Total Roster
+              </span>
               <span className="text-2xl font-black text-white">{students.length} Candidates</span>
             </div>
             <Users className="w-7 h-7 text-red-500" />
@@ -1117,7 +1190,9 @@ Ans: b`;
 
           <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
             <div>
-              <span className="text-[10px] font-mono text-green-500 uppercase block">Fee Approved</span>
+              <span className="text-[10px] font-mono text-green-500 uppercase block">
+                Fee Approved
+              </span>
               <span className="text-2xl font-black text-green-400">{approvedCount}</span>
             </div>
             <ShieldCheck className="w-7 h-7 text-green-500" />
@@ -1125,7 +1200,9 @@ Ans: b`;
 
           <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
             <div>
-              <span className="text-[10px] font-mono text-amber-500 uppercase block">Fee Pending</span>
+              <span className="text-[10px] font-mono text-amber-500 uppercase block">
+                Fee Pending
+              </span>
               <span className="text-2xl font-black text-amber-400">{pendingCount}</span>
             </div>
             <Coins className="w-7 h-7 text-amber-500" />
@@ -1137,7 +1214,9 @@ Ans: b`;
             className="bg-neutral-950 border border-neutral-850 hover:border-amber-500 p-5 rounded-2xl flex items-center justify-between shadow-lg text-left transition cursor-pointer"
           >
             <div>
-              <span className="text-[10px] font-mono text-amber-400 uppercase block">Exams Attempted</span>
+              <span className="text-[10px] font-mono text-amber-400 uppercase block">
+                Exams Attempted
+              </span>
               <span className="text-2xl font-black text-white">{completedExamsCount} Results</span>
             </div>
             <Trophy className="w-7 h-7 text-amber-400" />
@@ -1167,7 +1246,7 @@ Ans: b`;
             }`}
           >
             <Trophy className="w-4 h-4 text-amber-400" />
-            <span>Master Results &amp; Backup Sheet ({completedExamsCount})</span>
+            <span>Master Results &amp; PDF Sheet ({completedExamsCount})</span>
           </button>
 
           <button
@@ -1179,7 +1258,7 @@ Ans: b`;
             }`}
           >
             <FileUp className="w-4 h-4 text-amber-400" />
-            <span>Bulk Paper &amp; 100-MCQ Uploader</span>
+            <span>Bulk Paper &amp; MCQ Editor</span>
           </button>
 
           <button
@@ -1203,7 +1282,7 @@ Ans: b`;
             }`}
           >
             <Settings className="w-4 h-4" />
-            <span>Portal Settings &amp; PIN</span>
+            <span>Portal Settings, Exam Time &amp; PIN</span>
           </button>
         </div>
 
@@ -1283,13 +1362,17 @@ Ans: b`;
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span className="font-bold text-white block">{st.name}</span>
-                            <span className="text-[11px] text-neutral-500 block">{st.fatherName || "—"}</span>
+                            <span className="text-[11px] text-neutral-500 block">
+                              {st.fatherName || "—"}
+                            </span>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span className="text-neutral-400">{st.grade} • </span>
                             <span className="text-amber-400 font-semibold">{st.category}</span>
                           </td>
-                          <td className="py-3 px-4 text-neutral-400 truncate max-w-xs">{st.school}</td>
+                          <td className="py-3 px-4 text-neutral-400 truncate max-w-xs">
+                            {st.school}
+                          </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
                             {st.depositSlipData ? (
                               <button
@@ -1318,9 +1401,15 @@ Ans: b`;
                                   : "bg-amber-950/80 text-amber-400 border-amber-800"
                               }`}
                             >
-                              <option value="Approved" className="bg-black text-green-400">✓ Approved</option>
-                              <option value="Pending" className="bg-black text-amber-400">Pending</option>
-                              <option value="Rejected" className="bg-black text-red-400">✗ Rejected</option>
+                              <option value="Approved" className="bg-black text-green-400">
+                                ✓ Approved
+                              </option>
+                              <option value="Pending" className="bg-black text-amber-400">
+                                Pending
+                              </option>
+                              <option value="Rejected" className="bg-black text-red-400">
+                                ✗ Rejected
+                              </option>
                             </select>
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap font-mono font-bold">
@@ -1367,9 +1456,15 @@ Ans: b`;
 
               <div className="bg-neutral-900/50 border-t border-neutral-900 px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
                 <span className="text-neutral-400">
-                  Showing <span className="font-bold text-white">{totalItems === 0 ? 0 : startIndex + 1}</span> to{" "}
-                  <span className="font-bold text-white">{Math.min(startIndex + pageSize, totalItems)}</span> of{" "}
-                  <span className="font-bold text-white">{totalItems}</span> candidates
+                  Showing{" "}
+                  <span className="font-bold text-white">
+                    {totalItems === 0 ? 0 : startIndex + 1}
+                  </span>{" "}
+                  to{" "}
+                  <span className="font-bold text-white">
+                    {Math.min(startIndex + pageSize, totalItems)}
+                  </span>{" "}
+                  of <span className="font-bold text-white">{totalItems}</span> candidates
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -1479,7 +1574,10 @@ Ans: b`;
                         }
 
                         return (
-                          <tr key={r.rollNo + "_" + idx} className="hover:bg-neutral-900/40 transition">
+                          <tr
+                            key={r.rollNo + "_" + idx}
+                            className="hover:bg-neutral-900/40 transition"
+                          >
                             <td className="py-3 px-4 font-mono text-neutral-500">{idx + 1}</td>
                             <td className="py-3 px-4 font-mono font-bold text-red-400 whitespace-nowrap">
                               {r.rollNo}
@@ -1488,7 +1586,9 @@ Ans: b`;
                               <span className="font-bold text-white block">{r.name}</span>
                               <span className="text-[10px] text-neutral-500">{r.category}</span>
                             </td>
-                            <td className="py-3 px-4 text-neutral-300 truncate max-w-xs">{r.school}</td>
+                            <td className="py-3 px-4 text-neutral-300 truncate max-w-xs">
+                              {r.school}
+                            </td>
                             <td className="py-3 px-4 text-amber-400 font-semibold whitespace-nowrap">
                               {r.grade}
                             </td>
@@ -1540,7 +1640,7 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 3: BULK REAL-PAPER & 100-MCQ UPLOADER */}
+        {/* TAB 3: BULK REAL-PAPER & MCQ EDITOR */}
         {activeTab === "paper-uploader" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-left">
             <div className="lg:col-span-8 bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
@@ -1550,17 +1650,27 @@ Ans: b`;
                     CLOUD-SYNCED CONTENT MANAGER
                   </span>
                   <h2 className="text-xl font-black text-white mt-0.5">
-                    Bulk Upload 100 MCQs / Preparation Material
+                    Upload &amp; Edit Grade Model Papers
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleLoadSampleTemplate}
-                  className="px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-bold text-amber-400 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Load Format Example</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLoadSavedPaperToEditor}
+                    className="px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-bold text-green-400 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Load Saved Paper to Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoadSampleTemplate}
+                    className="px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-bold text-amber-400 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Format Example</span>
+                  </button>
+                </div>
               </div>
 
               {paperUploadSuccess && (
@@ -1587,7 +1697,9 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Subject / Discipline</label>
+                  <label className="block text-neutral-400 font-bold mb-1">
+                    Subject / Discipline
+                  </label>
                   <select
                     value={uploadSubject}
                     onChange={(e) => setUploadSubject(e.target.value)}
@@ -1626,7 +1738,7 @@ Ans: b`;
               <div className="bg-black border border-dashed border-neutral-800 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <span className="text-neutral-400 flex items-center gap-2">
                   <Upload className="w-4 h-4 text-red-500" />
-                  <span>Upload a .TXT file or paste 100 MCQs directly below:</span>
+                  <span>Upload a .TXT file or paste/edit MCQs directly below:</span>
                 </span>
                 <input
                   type="file"
@@ -1638,13 +1750,13 @@ Ans: b`;
 
               <div>
                 <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                  Paste 100 Questions with Options &amp; Answer Key (English Only)
+                  Paste or Edit Questions with Options &amp; Answer Key (English Only)
                 </label>
                 <textarea
                   rows={12}
                   value={rawMcqText}
                   onChange={(e) => setRawMcqText(e.target.value)}
-                  placeholder={`Paste your 100 MCQs here in this format:\n\n1. What is the capital of Pakistan?\na) Karachi\nb) Islamabad\nc) Lahore\nAns: b\n\n2. How many provinces are in Pakistan?\na) 3\nb) 4\nc) 5\nAns: b`}
+                  placeholder={`Paste your MCQs here in this format:\n\n1. What is the capital of Pakistan?\na) Karachi\nb) Islamabad\nc) Lahore\nAns: b\n\n2. How many provinces are in Pakistan?\na) 3\nb) 4\nc) 5\nAns: b`}
                   className="w-full bg-black border border-neutral-800 rounded-2xl p-4 text-xs font-mono text-neutral-100 focus:outline-none focus:border-red-600 leading-relaxed"
                 />
               </div>
@@ -1680,7 +1792,9 @@ Ans: b`;
                       </p>
                       <p className="text-neutral-400">
                         {item.options.join(" | ")} —{" "}
-                        <span className="text-green-400 font-bold uppercase">Ans: {item.correct}</span>
+                        <span className="text-green-400 font-bold uppercase">
+                          Ans: {item.correct}
+                        </span>
                       </p>
                     </div>
                   ))}
@@ -1698,7 +1812,7 @@ Ans: b`;
                 Grade-Wise Active Question Banks
               </h3>
               <p className="text-xs text-neutral-400">
-                By default each grade has 30 sample MCQs. When you publish 100 MCQs for a grade, it syncs across all devices and browsers.
+                When you publish or edit MCQs for a grade, it saves to Supabase and updates immediately on every browser and device.
               </p>
 
               <div className="space-y-2">
@@ -1803,19 +1917,30 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 5: PORTAL SETTINGS, PIN & RECOVERY KEY */}
+        {/* TAB 5: PORTAL SETTINGS, EXAM TIME, PIN & RECOVERY KEY */}
         {activeTab === "settings" && (
           <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 max-w-2xl space-y-6 text-left shadow-2xl">
-            <h2 className="text-xl font-black text-white">Contest Parameters, Security PIN &amp; Recovery</h2>
+            <h2 className="text-xl font-black text-white">
+              Contest Parameters, Custom Exam Time &amp; Security PIN
+            </h2>
             {settingsSaved && (
-              <div className="bg-green-950/80 border border-green-800 text-green-300 p-3 rounded-xl text-xs font-bold">
-                ✓ Settings, Security PIN &amp; Recovery Key synced to Cloud!
+              <div className="bg-green-950/80 border border-green-800 text-green-300 p-3.5 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                <span>✓ Settings, Exam Duration &amp; PIN synced to Cloud across all devices!</span>
+                <button
+                  type="button"
+                  onClick={() => handleAdminLogout(false)}
+                  className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-black font-black rounded-lg text-[11px] cursor-pointer"
+                >
+                  Lock &amp; Test New PIN
+                </button>
               </div>
             )}
             <form onSubmit={handleSaveSettings} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1">Registration Deadline</label>
+                  <label className="block text-neutral-300 font-bold mb-1">
+                    Registration Deadline
+                  </label>
                   <input
                     type="text"
                     value={deadline}
@@ -1832,9 +1957,18 @@ Ans: b`;
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-neutral-300 font-bold mb-1">Results Date</label>
+                  <input
+                    type="text"
+                    value={resultsDate}
+                    onChange={(e) => setResultsDate(e.target.value)}
+                    className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1">Entry Fee (PKR)</label>
                   <input
@@ -1845,15 +1979,44 @@ Ans: b`;
                   />
                 </div>
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1">New Admin PIN (Optional)</label>
+                  <label className="block text-amber-400 font-bold mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Exam Time (Minutes)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={300}
+                    required
+                    value={examDurationMinutes}
+                    onChange={(e) => setExamDurationMinutes(Number(e.target.value))}
+                    className="w-full bg-black border border-amber-700/70 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-neutral-300 font-bold mb-1">
+                    Helpline WhatsApp
+                  </label>
                   <input
                     type="text"
-                    placeholder="Leave blank to keep current PIN"
-                    value={adminPin}
-                    onChange={(e) => setAdminPin(e.target.value)}
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-neutral-300 font-bold mb-1">
+                  New Admin Access PIN (Optional — Leave blank to keep current PIN)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enter new PIN (min 4 chars) to change..."
+                  value={adminPin}
+                  onChange={(e) => setAdminPin(e.target.value)}
+                  className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
+                />
               </div>
 
               <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-4 space-y-3">
@@ -1863,7 +2026,9 @@ Ans: b`;
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-neutral-400 font-bold mb-1">Security Question</label>
+                    <label className="block text-neutral-400 font-bold mb-1">
+                      Security Question
+                    </label>
                     <input
                       type="text"
                       value={recoveryQuestion}
@@ -1872,7 +2037,9 @@ Ans: b`;
                     />
                   </div>
                   <div>
-                    <label className="block text-neutral-400 font-bold mb-1">New Recovery Answer (Optional)</label>
+                    <label className="block text-neutral-400 font-bold mb-1">
+                      New Recovery Answer (Optional)
+                    </label>
                     <input
                       type="text"
                       placeholder="Leave blank to keep existing"
@@ -2048,14 +2215,18 @@ Ans: b`;
                     type="text"
                     required
                     value={editFormData.fatherName}
-                    onChange={(e) => setEditFormData({ ...editFormData, fatherName: e.target.value })}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, fatherName: e.target.value })
+                    }
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-red-600"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-neutral-400 font-bold mb-1">School / Institution</label>
+                <label className="block text-neutral-400 font-bold mb-1">
+                  School / Institution
+                </label>
                 <input
                   type="text"
                   required
@@ -2088,7 +2259,9 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Discipline Category</label>
+                  <label className="block text-neutral-400 font-bold mb-1">
+                    Discipline Category
+                  </label>
                   <select
                     value={editFormData.category}
                     onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
@@ -2117,7 +2290,9 @@ Ans: b`;
                   <label className="block text-neutral-400 font-bold mb-1">Fee Status</label>
                   <select
                     value={editFormData.payment_status}
-                    onChange={(e) => setEditFormData({ ...editFormData, payment_status: e.target.value })}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, payment_status: e.target.value })
+                    }
                     className="w-full bg-black border border-neutral-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-red-600 font-bold"
                   >
                     <option value="Approved">Approved</option>

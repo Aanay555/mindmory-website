@@ -456,31 +456,52 @@ export default function PaperPatternPage() {
   const [secondsLeft, setSecondsLeft] = useState(15 * 60);
   const [tabWarnings, setTabWarnings] = useState(0);
   const [cheatAlert, setCheatAlert] = useState("");
+  const [globalExamMinutes, setGlobalExamMinutes] = useState(15);
 
-  // Load Admin's Uploaded 100 MCQs if available
+  // Load Global Exam Time & Admin's Uploaded/Edited MCQs from Supabase
   useEffect(() => {
-    try {
-      const savedCustom = localStorage.getItem("mindmory_custom_papers");
-      if (savedCustom) {
-        const parsedMap = JSON.parse(savedCustom);
-        if (parsedMap && typeof parsedMap === "object") {
-          const merged = allPapersData.map((basePaper) => {
-            const custom = parsedMap[basePaper.gradeId];
-            if (custom && Array.isArray(custom.questions) && custom.questions.length > 0) {
-              return {
-                ...basePaper,
-                subject: custom.subject || basePaper.subject,
-                duration: custom.duration || basePaper.duration,
-                totalMarks: custom.questions.length,
-                questions: custom.questions,
-              };
-            }
-            return basePaper;
-          });
-          setPapersList(merged);
+    const loadCloudData = async () => {
+      let mins = 15;
+      try {
+        const sRes = await fetch("/api/settings", { cache: "no-store" });
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (sData?.examDurationMinutes && Number(sData.examDurationMinutes) > 0) {
+            mins = Number(sData.examDurationMinutes);
+            setGlobalExamMinutes(mins);
+            setSecondsLeft(mins * 60);
+          }
         }
-      }
-    } catch {}
+      } catch {}
+
+      let parsedMap: Record<string, any> | null = null;
+      try {
+        const res = await fetch("/api/settings?key=custom_papers", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.value && typeof data.value === "object") {
+            parsedMap = data.value;
+          }
+        }
+      } catch {}
+
+      setPapersList(
+        allPapersData.map((basePaper) => {
+          const custom = parsedMap ? parsedMap[basePaper.gradeId] : null;
+          if (custom && Array.isArray(custom.questions) && custom.questions.length > 0) {
+            return {
+              ...basePaper,
+              subject: custom.subject || basePaper.subject,
+              duration: `${mins} minutes`,
+              totalMarks: custom.questions.length,
+              questions: custom.questions,
+            };
+          }
+          return { ...basePaper, duration: `${mins} minutes` };
+        })
+      );
+    };
+    loadCloudData();
   }, []);
 
   const currentPaper = papersList.find((p) => p.gradeId === selectedGrade) || papersList[0];
@@ -535,7 +556,7 @@ export default function PaperPatternPage() {
     setIsSubmitted(false);
     setTabWarnings(0);
     setCheatAlert("");
-    setSecondsLeft(15 * 60);
+    setSecondsLeft(globalExamMinutes * 60);
     setTimedModeActive(true);
     try {
       if (document.documentElement.requestFullscreen) {
@@ -626,7 +647,7 @@ export default function PaperPatternPage() {
                 className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition shadow-lg cursor-pointer"
               >
                 <Timer className="w-3.5 h-3.5" />
-                <span>Start 15-Min Anti-Cheat Timed Test</span>
+                <span>Start {globalExamMinutes}-Min Anti-Cheat Timed Test</span>
               </button>
             ) : (
               <div className="px-4 py-2 bg-red-950 border border-red-600 text-white text-xs font-mono font-black rounded-xl flex items-center gap-2 animate-pulse">
@@ -634,10 +655,6 @@ export default function PaperPatternPage() {
                 <span>TIME LEFT: {formatTime(secondsLeft)}</span>
               </div>
             )}
-
-            
-
- 
           </div>
         </div>
 
@@ -899,4 +916,3 @@ export default function PaperPatternPage() {
     </div>
   );
 }
-

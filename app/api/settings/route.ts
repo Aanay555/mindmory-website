@@ -2,16 +2,25 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+function getSupabase() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
+}
+
+const noCacheHeaders = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 const defaultSettings = {
   deadline: "30 December 2026",
   examDate: "15 January 2027",
   resultsDate: "25 January 2027",
   fee: 1100,
+  examDurationMinutes: 15,
   whatsapp: "923333400000",
   bankTitle: "MINDMORY MEGA EVENTS",
   bankName: "Meezan Bank Ltd",
@@ -24,71 +33,82 @@ const defaultSettings = {
 };
 
 async function getMainSettings() {
-  try {
-    const { data, error } = await supabase
-      .from("site_settings")
-      .select("value")
-      .eq("key", "main_settings")
-      .single();
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("site_settings")
+    .select("value")
+    .eq("key", "main_settings")
+    .maybeSingle();
 
-    if (error || !data?.value) {
-      return { settings: defaultSettings, hasRecord: false };
-    }
-    return { settings: { ...defaultSettings, ...data.value }, hasRecord: true };
-  } catch {
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!data?.value) {
     return { settings: defaultSettings, hasRecord: false };
   }
+  return { settings: { ...defaultSettings, ...data.value }, hasRecord: true };
 }
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const key = searchParams.get("key");
-  const checkSession = searchParams.get("check_session");
+  try {
+    const { searchParams } = new URL(req.url);
+    const key = searchParams.get("key");
+    if (searchParams.get("check_session") === "1") {
+      const cookieStore = await cookies();
+      const session = cookieStore.get("mindmory_admin_session");
+      return NextResponse.json(
+        { authenticated: session?.value === "authenticated_super_admin" },
+        { headers: noCacheHeaders }
+      );
+    }
+    const supabase = getSupabase();
 
-  if (checkSession === "1") {
-    const cookieStore = await cookies();
-    const session = cookieStore.get("mindmory_admin_session");
-    return NextResponse.json({
-      authenticated: session?.value === "authenticated_super_admin",
-    });
-  }
+    if (key) {
+      if (key === "main_settings") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
 
-  if (key) {
-    if (key === "main_settings") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      const { data, error } = await supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", key)
+        .maybeSingle();
+
+      if (error) {
+        return NextResponse.json({ error: error.message, value: null }, { status: 500 });
+      }
+      return NextResponse.json({ value: data?.value ?? null }, { headers: noCacheHeaders });
     }
 
-    const { data, error } = await supabase
-      .from("site_settings")
-      .select("value")
-      .eq("key", key)
-      .single();
+    const { settings } = await getMainSettings();
+    const { masterPin, recoveryAnswer, ...publicSettings } = settings;
 
-    if (error) return NextResponse.json({ value: null });
+    return NextResponse.json(publicSettings, { headers: noCacheHeaders });
+  } catch (err: any) {
     return NextResponse.json(
-      { value: data?.value ?? null },
-      { headers: { "Cache-Control": "no-store" } }
+      { error: err.message || "Database read failed" },
+      { status: 500, headers: noCacheHeaders }
     );
   }
-
-  const { settings } = await getMainSettings();
-  const { masterPin, recoveryAnswer, ...publicSettings } = settings;
-
-  return NextResponse.json(publicSettings, {
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-      Pragma: "no-cache",
-      Expires: "0",
-    },
-  });
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
+    const supabase = getSupabase();
+
+    // 0. Admin Logout (Clear cookies immediately)
+    if (body.action === "logout") {
+      const res = NextResponse.json({ success: true });
+      res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });
+      res.cookies.set("admin_session", "", { path: "/", maxAge: 0 });
+      return res;
+    }
+
     const { settings: current, hasRecord } = await getMainSettings();
 
-    // 1. Admin PIN Verification (sets secure session cookie)
+    // 1. Admin PIN Verification
     if (body.action === "verify_pin") {
       const enteredPin = String(body.pin || "").trim();
       const valid =
@@ -102,6 +122,18 @@ export async function POST(req: Request) {
         );
       }
 
+      // Initialize record in DB if first time
+      if (!hasRecord) {
+        await supabase.from("site_settings").upsert(
+          {
+            key: "main_settings",
+            value: { ...current, masterPin: enteredPin },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "key" }
+        );
+      }
+
       const res = NextResponse.json({ success: true });
       res.cookies.set("mindmory_admin_session", "authenticated_super_admin", {
         httpOnly: true,
@@ -109,10 +141,16 @@ export async function POST(req: Request) {
         maxAge: 86400,
         sameSite: "lax",
       });
+      res.cookies.set("admin_session", "authenticated", {
+        httpOnly: false,
+        path: "/",
+        maxAge: 86400,
+        sameSite: "lax",
+      });
       return res;
     }
 
-    // 2. Admin PIN Recovery (via Recovery Key)
+    // 2. Admin PIN Recovery
     if (body.action === "recover_pin") {
       const entered = String(body.recoveryAnswer || "").trim().toLowerCase();
       const expected = String(current.recoveryAnswer || "MINDMORY2026").trim().toLowerCase();
@@ -149,6 +187,12 @@ export async function POST(req: Request) {
         maxAge: 86400,
         sameSite: "lax",
       });
+      res.cookies.set("admin_session", "authenticated", {
+        httpOnly: false,
+        path: "/",
+        maxAge: 86400,
+        sameSite: "lax",
+      });
       return res;
     }
 
@@ -156,10 +200,13 @@ export async function POST(req: Request) {
     const cookieStore = await cookies();
     const session = cookieStore.get("mindmory_admin_session");
     if (!session || session.value !== "authenticated_super_admin") {
-      return NextResponse.json({ error: "Unauthorized access. Please re-unlock Admin." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Admin session expired. Please unlock with your PIN again." },
+        { status: 401 }
+      );
     }
 
-    // 3. Save custom_papers or disciplines
+    // 3. Save custom_papers, disciplines, custom_downloads
     if (body.key && body.key !== "main_settings") {
       const { error } = await supabase
         .from("site_settings")
@@ -186,14 +233,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // 5. Save General Settings + PIN + Recovery Question/Answer
+    // 5. Save General Settings + Custom Exam Duration + PIN + Recovery
     if (body.action === "save_settings") {
+      const durationVal = Number(body.examDurationMinutes);
       const updated = {
         ...current,
         deadline: body.deadline ?? current.deadline,
         examDate: body.examDate ?? current.examDate,
         resultsDate: body.resultsDate ?? current.resultsDate,
         fee: Number(body.fee) || current.fee,
+        examDurationMinutes:
+          durationVal >= 1 && durationVal <= 300 ? durationVal : current.examDurationMinutes,
         whatsapp: body.whatsapp ?? current.whatsapp,
         bankTitle: body.bankTitle ?? current.bankTitle,
         bankName: body.bankName ?? current.bankName,
@@ -202,7 +252,9 @@ export async function POST(req: Request) {
         subscribersSheetUrl: body.subscribersSheetUrl ?? current.subscribersSheetUrl,
         masterPin: body.adminPin ? String(body.adminPin).trim() : current.masterPin,
         recoveryQuestion: body.recoveryQuestion ?? current.recoveryQuestion,
-        recoveryAnswer: body.recoveryAnswer ? String(body.recoveryAnswer).trim() : current.recoveryAnswer,
+        recoveryAnswer: body.recoveryAnswer
+          ? String(body.recoveryAnswer).trim()
+          : current.recoveryAnswer,
       };
 
       const { error } = await supabase
@@ -218,7 +270,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  } catch {
-    return NextResponse.json({ error: "Internal Error" }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || "Internal Error" }, { status: 500 });
   }
 }

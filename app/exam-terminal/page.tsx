@@ -54,16 +54,6 @@ function mapGradeToId(gradeLabel: string): string {
   return "grade-1";
 }
 
-function parseDurationSeconds(durationStr?: string): number {
-  if (!durationStr) return 15 * 60;
-  const match = durationStr.match(/\d+/);
-  if (match) {
-    const mins = parseInt(match[0], 10);
-    if (mins > 0 && mins <= 180) return mins * 60;
-  }
-  return 15 * 60;
-}
-
 export default function OnlineExamPage() {
   const [step, setStep] = useState<
     "checking" | "locked" | "ready" | "test" | "submitting" | "submitted"
@@ -81,7 +71,23 @@ export default function OnlineExamPage() {
   const [answers, setAnswers] = useState<{ [key: number]: number }>({});
   const [finalScore, setFinalScore] = useState(0);
   const [tabWarnings, setTabWarnings] = useState(0);
+
   const submittedRef = useRef(false);
+  const answersRef = useRef<{ [key: number]: number }>({});
+  const questionsRef = useRef<ExamQuestion[]>(defaultQuestions);
+  const timeLeftRef = useRef(15 * 60);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeft;
+  }, [timeLeft]);
 
   useEffect(() => {
     const initTerminal = async () => {
@@ -90,7 +96,9 @@ export default function OnlineExamPage() {
         const authRes = await fetch("/api/auth", { cache: "no-store" });
         const authData = await authRes.json();
         if (!authData?.user) {
-          setLockReason("Please sign in with your User Login account before entering the Exam Terminal.");
+          setLockReason(
+            "Please sign in with your User Login account before entering the Exam Terminal."
+          );
           setStep("locked");
           return;
         }
@@ -124,13 +132,15 @@ export default function OnlineExamPage() {
             const stData = await stRes.json();
             const list = Array.isArray(stData?.students) ? stData.students : [];
             const liveMatch = list.find(
-              (s: any) => String(s.roll_no || s.rollNo || "").toUpperCase() === cleanRoll
+              (s: any) =>
+                String(s.roll_no || s.rollNo || "").toUpperCase() === cleanRoll
             );
             if (liveMatch) {
               currentStatus = liveMatch.payment_status || currentStatus;
               currentGrade = liveMatch.grade || currentGrade;
               currentName = liveMatch.full_name || liveMatch.name || currentName;
-              currentSchool = liveMatch.school_name || liveMatch.school || currentSchool;
+              currentSchool =
+                liveMatch.school_name || liveMatch.school || currentSchool;
               currentCategory = liveMatch.category || currentCategory;
             }
           }
@@ -150,7 +160,26 @@ export default function OnlineExamPage() {
         setSchoolName(currentSchool);
         setCategoryName(currentCategory);
 
-        // 4. Load Admin-edited Custom Paper for this grade from Supabase
+        // 4. Load Admin's Global Custom Exam Time from Supabase
+        let examMinutes = 15;
+        try {
+          const settingsRes = await fetch("/api/settings", { cache: "no-store" });
+          if (settingsRes.ok) {
+            const settingsData = await settingsRes.json();
+            if (
+              settingsData?.examDurationMinutes &&
+              Number(settingsData.examDurationMinutes) > 0
+            ) {
+              examMinutes = Number(settingsData.examDurationMinutes);
+            }
+          }
+        } catch {}
+        const totalSecs = examMinutes * 60;
+        setInitialTime(totalSecs);
+        setTimeLeft(totalSecs);
+        timeLeftRef.current = totalSecs;
+
+        // 5. Load Admin-edited Custom Paper for this grade from Supabase
         const gradeId = mapGradeToId(currentGrade);
         try {
           const paperRes = await fetch("/api/settings?key=custom_papers", {
@@ -158,7 +187,11 @@ export default function OnlineExamPage() {
           });
           const paperData = await paperRes.json();
           const custom = paperData?.value?.[gradeId];
-          if (custom && Array.isArray(custom.questions) && custom.questions.length > 0) {
+          if (
+            custom &&
+            Array.isArray(custom.questions) &&
+            custom.questions.length > 0
+          ) {
             const mapped: ExamQuestion[] = custom.questions.map((item: any) => {
               const letter = String(item.correct || "a").toLowerCase();
               const idx = ["a", "b", "c", "d"].indexOf(letter);
@@ -173,9 +206,7 @@ export default function OnlineExamPage() {
               };
             });
             setQuestions(mapped);
-            const secs = parseDurationSeconds(custom.duration);
-            setInitialTime(secs);
-            setTimeLeft(secs);
+            questionsRef.current = mapped;
           }
         } catch {}
 
@@ -208,12 +239,15 @@ export default function OnlineExamPage() {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
+          timeLeftRef.current = 0;
           if (!submittedRef.current) {
             handleAutoSubmit();
           }
           return 0;
         }
-        return prev - 1;
+        const next = prev - 1;
+        timeLeftRef.current = next;
+        return next;
       });
     }, 1000);
     return () => clearInterval(interval);
@@ -225,10 +259,13 @@ export default function OnlineExamPage() {
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
-  const calculateScore = () => {
+  const calculateScore = (
+    currentAnswers = answersRef.current,
+    currentQuestions = questionsRef.current
+  ) => {
     let score = 0;
-    questions.forEach((q, idx) => {
-      if (answers[idx] === q.correct) {
+    currentQuestions.forEach((q, idx) => {
+      if (currentAnswers[idx] === q.correct) {
         score += 1;
       }
     });
@@ -240,10 +277,15 @@ export default function OnlineExamPage() {
     submittedRef.current = true;
     setStep("submitting");
 
-    const timeSpentSeconds = Math.max(initialTime - timeLeft, 0);
-    const timeSpentFormatted = `${Math.floor(timeSpentSeconds / 60)}m ${timeSpentSeconds % 60}s`;
-    const total = questions.length;
-    const percentage = Math.round((calculatedScore / Math.max(total, 1)) * 100);
+    const currentQuestions = questionsRef.current;
+    const timeSpentSeconds = Math.max(initialTime - timeLeftRef.current, 0);
+    const timeSpentFormatted = `${Math.floor(timeSpentSeconds / 60)}m ${
+      timeSpentSeconds % 60
+    }s`;
+    const total = currentQuestions.length;
+    const percentage = Math.round(
+      (calculatedScore / Math.max(total, 1)) * 100
+    );
 
     // 1. Save result to Supabase (/api/results) for cross-device sync
     try {
@@ -286,7 +328,9 @@ export default function OnlineExamPage() {
 
     // 3. Local backup cache
     try {
-      const existing = JSON.parse(localStorage.getItem("mindmory_exam_results") || "[]");
+      const existing = JSON.parse(
+        localStorage.getItem("mindmory_exam_results") || "[]"
+      );
       const updated = [
         ...(Array.isArray(existing) ? existing : []).filter(
           (r: any) => String(r.rollNo).toUpperCase() !== rollNo.toUpperCase()
@@ -313,13 +357,13 @@ export default function OnlineExamPage() {
 
   const handleFinalSubmit = () => {
     if (confirm("Are you sure you want to finish and submit your exam?")) {
-      const score = calculateScore();
+      const score = calculateScore(answers, questions);
       submitExamResult(score);
     }
   };
 
   const handleAutoSubmit = () => {
-    const score = calculateScore();
+    const score = calculateScore(answersRef.current, questionsRef.current);
     submitExamResult(score);
   };
 
@@ -332,7 +376,9 @@ export default function OnlineExamPage() {
             <span className="text-red-500 text-[10px] font-bold uppercase tracking-widest block">
               MINDMORY 2026
             </span>
-            <h1 className="text-lg sm:text-xl font-black text-white">Online Assessment Desk</h1>
+            <h1 className="text-lg sm:text-xl font-black text-white">
+              Online Assessment Desk
+            </h1>
           </div>
           <Link
             href="/"
@@ -346,7 +392,9 @@ export default function OnlineExamPage() {
         {step === "checking" && (
           <div className="bg-neutral-950 p-12 rounded-3xl border border-neutral-800 text-center space-y-4">
             <Loader2 className="w-8 h-8 text-red-500 animate-spin mx-auto" />
-            <p className="text-xs text-neutral-400">Verifying User Session, Fee Approval &amp; Exam Paper...</p>
+            <p className="text-xs text-neutral-400">
+              Verifying User Session, Fee Approval &amp; Exam Paper...
+            </p>
           </div>
         )}
 
@@ -357,7 +405,9 @@ export default function OnlineExamPage() {
               <Lock className="w-7 h-7" />
             </div>
             <h2 className="text-xl font-black text-white">Exam Terminal Locked</h2>
-            <p className="text-xs text-neutral-300 max-w-md mx-auto leading-relaxed">{lockReason}</p>
+            <p className="text-xs text-neutral-300 max-w-md mx-auto leading-relaxed">
+              {lockReason}
+            </p>
             <div className="pt-2">
               <Link
                 href="/student-login"
@@ -376,7 +426,9 @@ export default function OnlineExamPage() {
               <div className="w-12 h-12 bg-red-950/80 border border-red-700 rounded-2xl flex items-center justify-center text-red-500 mx-auto">
                 <PlayCircle className="w-6 h-6" />
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-white">Verified Candidate Ready</h2>
+              <h2 className="text-xl sm:text-2xl font-black text-white">
+                Verified Candidate Ready
+              </h2>
               <p className="text-xs text-neutral-400">
                 Your enrollment and fee clearance are confirmed. Click below when you are ready to start the timer.
               </p>
@@ -448,7 +500,10 @@ export default function OnlineExamPage() {
 
             <div className="space-y-6">
               {questions.map((qItem, qIdx) => (
-                <div key={qIdx} className="bg-black p-5 rounded-2xl border border-neutral-800 space-y-3 text-left">
+                <div
+                  key={qIdx}
+                  className="bg-black p-5 rounded-2xl border border-neutral-800 space-y-3 text-left"
+                >
                   <p className="text-sm font-bold text-white leading-relaxed">
                     <span className="text-red-500 mr-1.5">Q{qIdx + 1}.</span> {qItem.q}
                   </p>
@@ -491,7 +546,9 @@ export default function OnlineExamPage() {
         {step === "submitting" && (
           <div className="bg-neutral-950 p-12 rounded-3xl border border-neutral-800 text-center space-y-4">
             <Loader2 className="w-10 h-10 text-red-500 animate-spin mx-auto" />
-            <h3 className="text-lg font-bold text-white">Transmitting Exam Responses...</h3>
+            <h3 className="text-lg font-bold text-white">
+              Transmitting Exam Responses...
+            </h3>
             <p className="text-xs text-neutral-400">
               Syncing score directly to the official Mindmory Supabase database.
             </p>
@@ -506,7 +563,9 @@ export default function OnlineExamPage() {
             </div>
 
             <div className="space-y-1">
-              <h2 className="text-2xl font-black text-white">Exam Successfully Recorded!</h2>
+              <h2 className="text-2xl font-black text-white">
+                Exam Successfully Recorded!
+              </h2>
               <p className="text-xs text-neutral-400">
                 Candidate submission verified and synced across all devices.
               </p>
@@ -529,12 +588,17 @@ export default function OnlineExamPage() {
                 <span className="text-neutral-500">Score Achieved:</span>
                 <span className="font-bold text-green-400">
                   {finalScore} / {questions.length} (
-                  {Math.round((finalScore / Math.max(questions.length, 1)) * 100)}%)
+                  {Math.round(
+                    (finalScore / Math.max(questions.length, 1)) * 100
+                  )}
+                  %)
                 </span>
               </div>
               <div className="flex justify-between pt-0.5">
                 <span className="text-neutral-500">Database Status:</span>
-                <span className="text-green-400 font-semibold">Synced Live (Supabase)</span>
+                <span className="text-green-400 font-semibold">
+                  Synced Live (Supabase)
+                </span>
               </div>
             </div>
 
