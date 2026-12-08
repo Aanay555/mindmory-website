@@ -25,31 +25,39 @@ async function isAdminAuthorized() {
   );
 }
 
-function normalizeStudentRow(st: any) {
+function normalizeCandidate(st: any) {
   return {
     id: st.id,
-    rollNo: st.roll_no || st.rollNo,
-    roll_no: st.roll_no || st.rollNo,
+    rollNo: st.roll_no,
+    roll_no: st.roll_no,
     name: st.full_name || st.name || "Candidate",
     full_name: st.full_name || st.name || "Candidate",
-    fatherName: st.father_name || st.fatherName || "",
+    fatherName: st.father_name || "",
     grade: st.grade || "Grade 1",
     category: st.category || "General Knowledge",
     school: st.school_name || st.school || "Registered School",
     school_name: st.school_name || st.school || "Registered School",
-    phone: st.phone || st.whatsapp || "",
+    phone: st.phone || "",
     email: st.email || "",
     city: st.city || "Karachi",
-    depositSlipName: st.deposit_slip_name || st.depositSlipName || "",
-    depositSlipData: st.deposit_slip_data || st.depositSlipData || null,
+    depositSlipName: st.deposit_slip_name || "",
+    depositSlipData: st.deposit_slip_data || null,
     payment_status: st.payment_status || "Pending",
     exam_status: st.exam_status || "Pending",
     obtained_marks: st.obtained_marks ?? null,
     total_marks: st.total_marks ?? null,
+    percentage: st.percentage ?? null,
+    time_taken: st.time_taken || null,
+    award_title: st.award_title || null,
     testScore:
       st.obtained_marks !== null && st.obtained_marks !== undefined
         ? `${st.obtained_marks}/${st.total_marks || 30}`
         : null,
+    testPercentage:
+      st.percentage ??
+      (st.obtained_marks !== null && st.obtained_marks !== undefined && Number(st.total_marks) > 0
+        ? Math.round((Number(st.obtained_marks) / Number(st.total_marks)) * 100)
+        : undefined),
     testStatus:
       st.exam_status === "Completed" ||
       (st.obtained_marks !== null && st.obtained_marks !== undefined)
@@ -61,46 +69,24 @@ function normalizeStudentRow(st: any) {
   };
 }
 
-// 1. GET: Fetch all candidates + students from Supabase
+// 1. GET: Fetch ONLY from 'candidates' table
 export async function GET() {
   try {
     const supabase = getAdminSupabase();
-    const mergedMap = new Map<string, any>();
-
-    const { data: candidates, error: candError } = await supabase
+    const { data, error } = await supabase
       .from("candidates")
       .select("*")
       .order("id", { ascending: true });
 
-    if (candError) {
+    if (error) {
       return NextResponse.json(
-        { error: candError.message, students: [] },
+        { error: error.message, students: [] },
         { status: 500, headers: noCacheHeaders }
       );
     }
 
-    if (Array.isArray(candidates)) {
-      candidates.forEach((st) => {
-        const norm = normalizeStudentRow(st);
-        if (norm.rollNo) mergedMap.set(String(norm.rollNo).toUpperCase(), norm);
-      });
-    }
-
-    // Also include records from 'students' table if present
-    const { data: studentsTable } = await supabase.from("students").select("*");
-    if (Array.isArray(studentsTable)) {
-      studentsTable.forEach((st) => {
-        const norm = normalizeStudentRow(st);
-        if (norm.rollNo) {
-          const key = String(norm.rollNo).toUpperCase();
-          const prev = mergedMap.get(key) || {};
-          mergedMap.set(key, { ...prev, ...norm });
-        }
-      });
-    }
-
     return NextResponse.json(
-      { students: Array.from(mergedMap.values()) },
+      { students: (data || []).map(normalizeCandidate) },
       { headers: noCacheHeaders }
     );
   } catch (err: any) {
@@ -111,7 +97,7 @@ export async function GET() {
   }
 }
 
-// 2. POST: Save new candidate directly to Supabase
+// 2. POST: Save new candidate ONLY to 'candidates' table
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -156,13 +142,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, student: normalizeStudentRow(data) });
+    return NextResponse.json({ success: true, student: normalizeCandidate(data) });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
   }
 }
 
-// 3. PATCH: Update Student (Fee Status, Details) - Admin Protected
+// 3. PATCH: Update Candidate in 'candidates' table - Admin Protected
 export async function PATCH(req: Request) {
   try {
     if (!(await isAdminAuthorized())) {
@@ -181,12 +167,6 @@ export async function PATCH(req: Request) {
 
     const cleanRoll = String(rollNo).trim().toUpperCase();
     const supabase = getAdminSupabase();
-
-    const { data: existingCand } = await supabase
-      .from("candidates")
-      .select("id")
-      .eq("roll_no", cleanRoll)
-      .maybeSingle();
 
     const updatePayload: Record<string, any> = {};
     if (rawUpdates.name !== undefined || rawUpdates.full_name !== undefined) {
@@ -210,47 +190,24 @@ export async function PATCH(req: Request) {
       updatePayload.payment_status = rawUpdates.payment_status;
     }
 
-    let resultRow = null;
+    const { data, error } = await supabase
+      .from("candidates")
+      .update(updatePayload)
+      .eq("roll_no", cleanRoll)
+      .select()
+      .single();
 
-    if (existingCand) {
-      const { data, error } = await supabase
-        .from("candidates")
-        .update(updatePayload)
-        .eq("roll_no", cleanRoll)
-        .select()
-        .single();
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      resultRow = data;
-    } else {
-      const { data, error } = await supabase
-        .from("candidates")
-        .insert([{ roll_no: cleanRoll, ...updatePayload }])
-        .select()
-        .single();
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      resultRow = data;
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    if (rawUpdates.payment_status !== undefined) {
-      await supabase
-        .from("students")
-        .update({ payment_status: rawUpdates.payment_status })
-        .eq("roll_no", cleanRoll);
-    }
-
-    return NextResponse.json({ success: true, updated: normalizeStudentRow(resultRow) });
+    return NextResponse.json({ success: true, updated: normalizeCandidate(data) });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Server Error" }, { status: 500 });
   }
 }
 
-// 4. DELETE: Remove Candidate from Supabase - Admin Protected
+// 4. DELETE: Remove Candidate from 'candidates' table - Admin Protected
 export async function DELETE(req: Request) {
   try {
     if (!(await isAdminAuthorized())) {
@@ -277,8 +234,6 @@ export async function DELETE(req: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-
-    await supabase.from("students").delete().eq("roll_no", cleanRoll);
 
     return NextResponse.json({ success: true, deleted: cleanRoll });
   } catch (err: any) {

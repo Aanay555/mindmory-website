@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  AlertCircle,
 } from "lucide-react";
 
 interface AnswerRecord {
@@ -24,7 +25,7 @@ interface AnswerRecord {
 }
 
 interface StudentProgress {
-  id?: string;
+  id?: string | number;
   rollNo: string;
   name: string;
   fatherName?: string;
@@ -38,6 +39,9 @@ interface StudentProgress {
   score?: number | string | null;
   marks?: number | string | null;
   obtainedMarks?: number | string | null;
+  obtained_marks?: number | null;
+  total_marks?: number | null;
+  percentage?: number | null;
   result?: number | string | null;
   totalQuestions?: number;
   totalMarks?: number;
@@ -47,6 +51,7 @@ interface StudentProgress {
   wrongAnswers?: number;
   skippedCount?: number;
   timeTaken?: string;
+  time_taken?: string;
   submittedAt?: string;
   answers?: AnswerRecord[];
   responses?: AnswerRecord[];
@@ -83,85 +88,107 @@ export default function StudentProgressViewer() {
   const [currentPage, setCurrentPage] = useState(1);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshedBadge, setRefreshedBadge] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [selectedStudent, setSelectedStudent] = useState<StudentProgress | null>(null);
 
-  const loadStudents = useCallback((showFeedback = false) => {
+  const loadStudents = useCallback(async (showFeedback = false) => {
     if (showFeedback) setIsRefreshing(true);
+    setLoadError("");
 
     try {
-      // 1. Scan all localStorage keys for student & result records
-      const resultMap: Record<string, any> = {};
-      let foundStudents: StudentProgress[] = [];
+      const [candRes, resultsRes] = await Promise.all([
+        fetch("/api/admin/students", { cache: "no-store" }),
+        fetch("/api/results", { cache: "no-store" }),
+      ]);
 
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key) continue;
-        const val = localStorage.getItem(key);
-        if (!val) continue;
-
-        if (key === "mindmory_students") {
-          try {
-            const parsed = JSON.parse(val);
-            if (Array.isArray(parsed)) foundStudents = parsed;
-          } catch {}
-        } else if (
-          key.toLowerCase().includes("result") ||
-          key.toLowerCase().includes("submission") ||
-          key.toLowerCase().includes("exam") ||
-          key.toLowerCase().includes("test")
-        ) {
-          try {
-            const parsedRes = JSON.parse(val);
-            if (Array.isArray(parsedRes)) {
-              parsedRes.forEach((r: any) => {
-                const roll = String(r?.rollNo || r?.rollNumber || "").trim().toUpperCase();
-                if (roll) resultMap[roll] = { ...(resultMap[roll] || {}), ...r };
-              });
-            } else if (parsedRes && typeof parsedRes === "object") {
-              const singleRoll = String(
-                parsedRes.rollNo || parsedRes.rollNumber || ""
-              )
-                .trim()
-                .toUpperCase();
-              if (singleRoll) {
-                resultMap[singleRoll] = { ...(resultMap[singleRoll] || {}), ...parsedRes };
-              } else {
-                Object.entries(parsedRes).forEach(([k, v]) => {
-                  if (v && typeof v === "object") {
-                    resultMap[k.trim().toUpperCase()] = {
-                      ...(resultMap[k.trim().toUpperCase()] || {}),
-                      ...(v as Record<string, any>),
-                    };
-                  }
-                });
-              }
-            }
-          } catch {}
-        }
+      if (!candRes.ok) {
+        const errData = await candRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to load candidates from Supabase.");
       }
 
-      setStudents([...foundStudents]);
-      setExtraResultsByRoll({ ...resultMap });
-    } catch {}
+      const candData = await candRes.json();
+      const candList: any[] = Array.isArray(candData?.students) ? candData.students : [];
 
-    if (showFeedback) {
-      setTimeout(() => {
-        setIsRefreshing(false);
-        setRefreshedBadge(true);
-        setTimeout(() => setRefreshedBadge(false), 2000);
-      }, 300);
+      const resData = resultsRes.ok ? await resultsRes.json() : { results: [] };
+      const resList: any[] = Array.isArray(resData?.results) ? resData.results : [];
+
+      const resultMap: Record<string, any> = {};
+      resList.forEach((r: any) => {
+        const roll = String(r?.rollNo || r?.roll_no || "").trim().toUpperCase();
+        if (roll) {
+          resultMap[roll] = { ...(resultMap[roll] || {}), ...r };
+        }
+      });
+
+      const mergedByRoll = new Map<string, StudentProgress>();
+
+      candList.forEach((st: any) => {
+        const roll = String(st?.rollNo || st?.roll_no || "").trim().toUpperCase();
+        if (!roll) return;
+        mergedByRoll.set(roll, {
+          ...st,
+          rollNo: roll,
+          name: st.full_name || st.name || "Candidate",
+          fatherName: st.fatherName || st.father_name || "",
+          school: st.school_name || st.school || "Registered School",
+          grade: st.grade || "Grade 1",
+          category: st.category || "General Knowledge",
+          payment_status: st.payment_status || "Pending",
+          timeTaken: st.time_taken || st.timeTaken || undefined,
+        });
+      });
+
+      // Ensure any result-only record also appears
+      resList.forEach((r: any) => {
+        const roll = String(r?.rollNo || r?.roll_no || "").trim().toUpperCase();
+        if (!roll) return;
+        const prev: StudentProgress  = mergedByRoll.get(roll) || {
+          rollNo: roll,
+          name: r.name || "Candidate",
+          school: r.school || "Registered School",
+          grade: r.grade || "Grade 1",
+          category: r.category || "General Knowledge",
+          payment_status: "Approved",
+        };
+        mergedByRoll.set(roll, {
+          ...prev,
+          testStatus: "Completed",
+          testScore: r.scoreText || prev.testScore,
+          score: r.score ?? prev.score,
+          totalMarks: r.total ?? prev.totalMarks,
+          timeTaken: r.timeTaken || prev.timeTaken,
+          submittedAt: r.submittedAt || prev.submittedAt,
+        });
+      });
+
+      const finalList = Array.from(mergedByRoll.values()).sort((a, b) => {
+        const numA = parseInt(a.rollNo.replace(/\D/g, "") || "0", 10);
+        const numB = parseInt(b.rollNo.replace(/\D/g, "") || "0", 10);
+        return numA - numB;
+      });
+
+      setStudents(finalList);
+      setExtraResultsByRoll(resultMap);
+    } catch (err: any) {
+      setLoadError(err?.message || "Unable to fetch student progress from Supabase.");
+    } finally {
+      if (showFeedback) {
+        setTimeout(() => {
+          setIsRefreshing(false);
+          setRefreshedBadge(true);
+          setTimeout(() => setRefreshedBadge(false), 2000);
+        }, 250);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadStudents(false);
 
-    const handleStorageSync = () => loadStudents(false);
-    window.addEventListener("storage", handleStorageSync);
-    window.addEventListener("focus", handleStorageSync);
+    const handleFocusSync = () => loadStudents(false);
+    window.addEventListener("focus", handleFocusSync);
     return () => {
-      window.removeEventListener("storage", handleStorageSync);
-      window.removeEventListener("focus", handleStorageSync);
+      window.removeEventListener("focus", handleFocusSync);
     };
   }, [loadStudents]);
 
@@ -192,6 +219,7 @@ export default function StudentProgressViewer() {
     const merged = { ...extra, ...st };
 
     const rawCandidates = [
+      merged.obtained_marks,
       merged.testScore,
       merged.score,
       merged.marks,
@@ -229,8 +257,10 @@ export default function StudentProgressViewer() {
       [];
 
     const total =
+      merged.total_marks ||
       merged.totalQuestions ||
       merged.totalMarks ||
+      extra.total ||
       detectedTotal ||
       (answerList.length > 0 ? answerList.length : 30);
 
@@ -266,6 +296,7 @@ export default function StudentProgressViewer() {
 
     const isDone =
       merged.testStatus === "Completed" ||
+      merged.exam_status === "Completed" ||
       merged.status === "Completed" ||
       detectedScore !== null ||
       answerList.length > 0;
@@ -285,7 +316,7 @@ export default function StudentProgressViewer() {
           </div>
           <div>
             <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400 block">
-              EXAMINATION ANALYTICS &amp; ANSWER SHEETS
+              CLOUD EXAMINATION ANALYTICS &amp; PROGRESS
             </span>
             <h2 className="text-lg font-black text-white">
               Individual Student Progress &amp; MCQ Breakdown
@@ -315,10 +346,17 @@ export default function StudentProgressViewer() {
         </div>
       </div>
 
+      {loadError && (
+        <div className="bg-red-950/70 border border-red-700 text-red-200 p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
       {/* Students Table (10 Records Per Page) */}
       {paginatedStudents.length === 0 ? (
         <p className="text-xs text-neutral-500 py-6 text-center">
-          No candidate records found yet. Once students register or submit their 30-MCQ test, their complete progress cards will appear here.
+          No candidate records found in Supabase yet. Once students register or submit their test, their complete progress cards will appear here on all devices.
         </p>
       ) : (
         <>
@@ -525,7 +563,7 @@ export default function StudentProgressViewer() {
                       <Clock className="w-3.5 h-3.5 text-amber-400" /> Status
                     </span>
                     <span className="text-sm font-black text-white mt-1.5 block">
-                      {merged.timeTaken || (isDone ? "Completed" : "Pending")}
+                      {merged.timeTaken || merged.time_taken || (isDone ? "Completed" : "Pending")}
                     </span>
                     <span className="text-[11px] text-neutral-400">
                       Fee: {selectedStudent.payment_status || "Pending"}
@@ -631,7 +669,7 @@ export default function StudentProgressViewer() {
                   ) : (
                     <div className="bg-black border border-neutral-800 p-4 rounded-2xl text-xs text-neutral-400">
                       {isDone
-                        ? `Summary recorded: ${correct} Correct out of ${total} MCQs (${wrong} Wrong, ${pct}% Accuracy).`
+                        ? `Summary recorded in Supabase: ${correct} Correct out of ${total} MCQs (${wrong} Wrong, ${pct}% Accuracy).`
                         : "Candidate has not submitted the online exam yet."}
                     </div>
                   )}
