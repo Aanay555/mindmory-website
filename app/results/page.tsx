@@ -32,7 +32,7 @@ const categoriesList = [
   "General Knowledge", "Art & Creative Expression", "Science & Discovery", "Mathematics Olympiad",
 ];
 
-function getInitial100() {
+function getInitial100(): any[] {
   return [];
 }
 function computePercentage(scoreText: string | null | undefined, fallbackPct?: number | null) {
@@ -90,7 +90,7 @@ export default function ResultsPage() {
     setSearching(true);
     try {
       const map = new Map<string, any>();
-      getInitial100().forEach((st) => map.set(st.rollNo.toUpperCase(), st));
+      getInitial100().forEach((st: any) => map.set(st.rollNo.toUpperCase(), st));
 
       let anyApiSucceeded = false;
 
