@@ -17,6 +17,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   ShieldCheck,
   Lock,
   Edit3,
@@ -34,14 +36,11 @@ import {
   Clock,
 } from "lucide-react";
 
-const schoolList = [
-  "The City School (PAF Chapter)", "Beaconhouse School System", "Army Public School (APS)",
-  "Karachi Grammar School", "Lahore Grammar School", "Habib Public School",
-  "Generation's School", "Foundation Public School", "Roots Millennium", "Froebel's International",
-];
-
 const categoriesList = [
-  "General Knowledge", "Art & Creative Expression", "Science & Discovery", "Mathematics Olympiad",
+  "General Knowledge",
+  "Art & Creative Expression",
+  "Science & Discovery",
+  "Mathematics Olympiad",
 ];
 
 const GRADE_OPTIONS = [
@@ -63,10 +62,6 @@ interface ParsedMCQ {
   q: string;
   options: string[];
   correct: string;
-}
-
-function getInitial100(): any[] {
-  return [];
 }
 
 const defaultDisciplines = [
@@ -202,6 +197,7 @@ export default function AdminPortalPage() {
   const [activeTab, setActiveTab] = useState<
     "students" | "results-sheet" | "paper-uploader" | "syllabus" | "settings"
   >("students");
+  const [showExtraTools, setShowExtraTools] = useState(false);
 
   const [students, setStudents] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -226,7 +222,6 @@ export default function AdminPortalPage() {
     newPassword: "",
   });
 
-  // Paper Uploader: Separate Secret Real Exam vs Public Model Paper
   const [paperTarget, setPaperTarget] = useState<"real_exam_papers" | "custom_papers">(
     "real_exam_papers"
   );
@@ -344,7 +339,6 @@ export default function AdminPortalPage() {
   const loadMergedStudents = async () => {
     setIsRefreshing(true);
     try {
-      const base100 = getInitial100();
       let apiStudents: any[] = [];
       let apiResults: any[] = [];
 
@@ -363,7 +357,6 @@ export default function AdminPortalPage() {
       }
 
       const studentsMap = new Map<string, any>();
-      base100.forEach((st) => studentsMap.set(st.rollNo.toUpperCase(), st));
 
       apiStudents.forEach((st) => {
         const rNo = st.rollNo || st.roll_no;
@@ -421,7 +414,7 @@ export default function AdminPortalPage() {
 
       setStudents(mergedList);
     } catch {
-      alert("Failed to load live records from Supabase.");
+      alert("Failed to load live records from database.");
     } finally {
       setTimeout(() => setIsRefreshing(false), 250);
     }
@@ -474,7 +467,7 @@ export default function AdminPortalPage() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        alert(`Database update failed: ${err.error || "Unknown error"}`);
+        alert(`Update failed: ${err.error || "Unknown error"}`);
         return;
       }
 
@@ -486,7 +479,7 @@ export default function AdminPortalPage() {
         )
       );
     } catch {
-      alert("Network error while updating fee status in Supabase.");
+      alert("Network error while updating fee status.");
     }
   };
 
@@ -555,12 +548,12 @@ export default function AdminPortalPage() {
       );
       setEditingCandidate(null);
     } catch {
-      alert("Network error while saving candidate changes.");
+      alert("Network error while saving student changes.");
     }
   };
 
   const handleDeleteCandidate = async (rollNo: string) => {
-    if (!confirm(`Are you sure you want to delete candidate ${rollNo}?`)) return;
+    if (!confirm(`Are you sure you want to delete student ${rollNo}?`)) return;
 
     try {
       const res = await fetch(`/api/admin/students?rollNo=${encodeURIComponent(rollNo)}`, {
@@ -580,7 +573,7 @@ export default function AdminPortalPage() {
 
       setStudents((prev) => prev.filter((s) => s.rollNo !== rollNo));
     } catch {
-      alert("Network error while deleting candidate.");
+      alert("Network error while deleting student.");
     }
   };
 
@@ -591,7 +584,7 @@ export default function AdminPortalPage() {
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(13);
     pdf.setTextColor(200, 30, 30);
-    pdf.text("MINDMORY NATIONAL ACADEMIC CONTEST — MASTER RESULTS SHEET", 14, y);
+    pdf.text("MINDMORY NATIONAL ACADEMIC CONTEST — RESULTS REPORT", 14, y);
     y += 6;
 
     pdf.setFont("helvetica", "normal");
@@ -607,7 +600,7 @@ export default function AdminPortalPage() {
       pdf.setFontSize(8);
       pdf.setTextColor(20, 20, 20);
       pdf.text("Roll No", 16, y);
-      pdf.text("Candidate Name", 50, y);
+      pdf.text("Student Name", 50, y);
       pdf.text("School", 110, y);
       pdf.text("Grade", 185, y);
       pdf.text("Score", 220, y);
@@ -646,7 +639,7 @@ export default function AdminPortalPage() {
       y += 6;
     });
 
-    pdf.save(`MINDMORY_Master_Results_${new Date().toISOString().slice(0, 10)}.pdf`);
+    pdf.save(`MINDMORY_Results_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
   const handleFileUploadTxt = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -691,8 +684,8 @@ Ans: b`;
     const existing = activeMap[selectedUploadGrade];
     if (!existing || !Array.isArray(existing.questions) || existing.questions.length === 0) {
       const label =
-        paperTarget === "real_exam_papers" ? "Secret Real Exam Paper" : "Public Model Paper";
-      alert(`No ${label} found for this grade yet. Paste your MCQs below to publish.`);
+        paperTarget === "real_exam_papers" ? "Real Exam Paper" : "Model Practice Paper";
+      alert(`No ${label} saved for this grade yet. Paste your MCQs below to save.`);
       return;
     }
 
@@ -773,19 +766,19 @@ Ans: b`;
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        alert(`Failed to save paper to Supabase: ${data.error || "Database error"}`);
+        alert(`Failed to save paper: ${data.error || "Database error"}`);
         return;
       }
 
       if (paperTarget === "real_exam_papers") {
         setRealPapersMap(updatedPapers);
         setPaperUploadSuccess(
-          `Saved ${combined.length} SECRET Real Exam MCQs for ${gradeObj.label} (${uploadSubject}). Hidden from Model Papers & Public — only visible inside Exam Terminal to approved students!`
+          `Saved ${combined.length} Real Exam MCQs for ${gradeObj.label}. Hidden from public — only approved students see it during the exam.`
         );
       } else {
         setCustomPapersMap(updatedPapers);
         setPaperUploadSuccess(
-          `Published ${combined.length} Public Model Paper MCQs for ${gradeObj.label} (${uploadSubject}) on /paper-pattern!`
+          `Published ${combined.length} Model Paper MCQs for ${gradeObj.label} on the Practice page.`
         );
       }
 
@@ -793,7 +786,7 @@ Ans: b`;
       setParsedPreview([]);
       setTimeout(() => setPaperUploadSuccess(""), 6000);
     } catch {
-      alert("Network error while publishing paper to cloud.");
+      alert("Network error while saving paper.");
     }
   };
 
@@ -803,8 +796,8 @@ Ans: b`;
   ) => {
     const label =
       targetKey === "real_exam_papers"
-        ? "delete the Secret Real Exam Paper for this grade"
-        : "reset this grade's Public Model Paper back to the 30 default sample MCQs";
+        ? "delete the Real Exam Paper for this grade"
+        : "reset this grade's Model Paper back to defaults";
 
     if (!confirm(`Are you sure you want to ${label}?`)) return;
 
@@ -926,7 +919,7 @@ Ans: b`;
         return;
       }
       if (!res.ok) {
-        alert(`Failed to save settings to Supabase: ${data.error || "Database error"}`);
+        alert(`Failed to save settings: ${data.error || "Database error"}`);
         return;
       }
 
@@ -987,7 +980,7 @@ Ans: b`;
         return;
       }
 
-      setRecoveryMessage("PIN reset & synced across all devices! Unlocking Admin Dashboard...");
+      setRecoveryMessage("PIN reset & saved! Unlocking Admin Panel...");
       setTimeout(() => {
         setShowForgotPin(false);
         setRecoveryAnswerInput("");
@@ -1050,7 +1043,7 @@ Ans: b`;
   if (checkingAdmin) {
     return (
       <div className="min-h-screen bg-black text-neutral-300 flex items-center justify-center text-xs font-mono">
-        Verifying Admin Session...
+        Checking Admin Session...
       </div>
     );
   }
@@ -1064,12 +1057,12 @@ Ans: b`;
               {showForgotPin ? <KeyRound className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
             </div>
             <h1 className="text-xl font-black tracking-tight">
-              {showForgotPin ? "Recover & Reset Admin PIN" : "Admin Portal Locked"}
+              {showForgotPin ? "Reset Admin PIN" : "Admin Login"}
             </h1>
             <p className="text-xs text-neutral-400">
               {showForgotPin
-                ? "Answer your Secretariat Recovery Question to set a new cloud-synced Admin PIN."
-                : "Enter Secretariat Security PIN to access candidate records, master results, secret exam papers, and settings."}
+                ? "Answer your Recovery Question to set a new Admin PIN."
+                : "Enter your Admin PIN to manage students, fees, exam papers, and results."}
             </p>
           </div>
 
@@ -1091,7 +1084,7 @@ Ans: b`;
                 disabled={verifyingPin}
                 className="w-full py-3 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer"
               >
-                {verifyingPin ? "Verifying..." : "Unlock Admin Dashboard"}
+                {verifyingPin ? "Checking..." : "Unlock Admin Panel"}
               </button>
 
               <div className="text-center pt-1">
@@ -1103,7 +1096,7 @@ Ans: b`;
                   }}
                   className="text-xs text-amber-400 hover:text-amber-300 font-semibold underline cursor-pointer"
                 >
-                  Forgot PIN? Recover / Reset Here
+                  Forgot PIN? Reset Here
                 </button>
               </div>
             </form>
@@ -1118,14 +1111,14 @@ Ans: b`;
                   required
                   value={recoveryAnswerInput}
                   onChange={(e) => setRecoveryAnswerInput(e.target.value)}
-                  placeholder="Enter Recovery Answer / Key..."
+                  placeholder="Enter Recovery Answer..."
                   className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-neutral-300 mb-1">
-                  Set New Admin PIN
+                  New Admin PIN
                 </label>
                 <input
                   type="text"
@@ -1178,22 +1171,19 @@ Ans: b`;
 
   return (
     <div className="min-h-screen bg-black text-neutral-100 font-sans pt-8 pb-24 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* HEADER */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-neutral-900">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-neutral-900">
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs text-neutral-400 hover:text-red-500 mb-2"
+              className="inline-flex items-center gap-1.5 text-xs text-neutral-400 hover:text-red-500 mb-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Public Website</span>
+              <span>Back to Website</span>
             </Link>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2 flex-wrap">
-              <span>MINDMORY Secretariat Admin Dashboard</span>
-              <span className="text-[10px] font-mono font-bold uppercase bg-red-950 border border-red-800 text-red-400 px-2.5 py-0.5 rounded-full">
-                Live Supabase Sync
-              </span>
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              MINDMORY Admin Panel
             </h1>
           </div>
 
@@ -1206,14 +1196,13 @@ Ans: b`;
               <RefreshCw
                 className={`w-3.5 h-3.5 text-red-500 ${isRefreshing ? "animate-spin" : ""}`}
               />
-              <span>Refresh Records</span>
+              <span>Refresh</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleAdminLogout(false)}
               className="px-3.5 py-2 bg-amber-950/70 hover:bg-amber-900/80 border border-amber-700 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-amber-300 cursor-pointer"
-              title="Clear Admin session and show PIN screen"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Lock Admin</span>
@@ -1223,62 +1212,79 @@ Ans: b`;
               type="button"
               onClick={() => handleAdminLogout(true)}
               className="px-3.5 py-2 bg-red-950/70 hover:bg-red-900/80 border border-red-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-red-300 cursor-pointer"
-              title="Lock Admin session and return to Home"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Lock &amp; Exit</span>
+              <span>Logout</span>
             </button>
           </div>
         </div>
 
         {/* METRICS ROW */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab("students")}
+            className="bg-neutral-950 border border-neutral-850 hover:border-red-600 p-4 sm:p-5 rounded-2xl flex items-center justify-between text-left transition cursor-pointer"
+          >
             <div>
               <span className="text-[10px] font-mono text-neutral-500 uppercase block">
-                Total Roster
+                Total Students
               </span>
-              <span className="text-2xl font-black text-white">{students.length} Candidates</span>
+              <span className="text-xl sm:text-2xl font-black text-white">{students.length}</span>
             </div>
-            <Users className="w-7 h-7 text-red-500" />
-          </div>
+            <Users className="w-6 h-6 text-red-500" />
+          </button>
 
-          <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("students");
+              setFilterFeeStatus("Approved");
+            }}
+            className="bg-neutral-950 border border-neutral-850 hover:border-green-600 p-4 sm:p-5 rounded-2xl flex items-center justify-between text-left transition cursor-pointer"
+          >
             <div>
               <span className="text-[10px] font-mono text-green-500 uppercase block">
                 Fee Approved
               </span>
-              <span className="text-2xl font-black text-green-400">{approvedCount}</span>
+              <span className="text-xl sm:text-2xl font-black text-green-400">{approvedCount}</span>
             </div>
-            <ShieldCheck className="w-7 h-7 text-green-500" />
-          </div>
+            <ShieldCheck className="w-6 h-6 text-green-500" />
+          </button>
 
-          <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("students");
+              setFilterFeeStatus("Pending");
+            }}
+            className="bg-neutral-950 border border-neutral-850 hover:border-amber-500 p-4 sm:p-5 rounded-2xl flex items-center justify-between text-left transition cursor-pointer"
+          >
             <div>
               <span className="text-[10px] font-mono text-amber-500 uppercase block">
                 Fee Pending
               </span>
-              <span className="text-2xl font-black text-amber-400">{pendingCount}</span>
+              <span className="text-xl sm:text-2xl font-black text-amber-400">{pendingCount}</span>
             </div>
-            <Coins className="w-7 h-7 text-amber-500" />
-          </div>
+            <Coins className="w-6 h-6 text-amber-500" />
+          </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("results-sheet")}
-            className="bg-neutral-950 border border-neutral-850 hover:border-amber-500 p-5 rounded-2xl flex items-center justify-between shadow-lg text-left transition cursor-pointer"
+            className="bg-neutral-950 border border-neutral-850 hover:border-amber-500 p-4 sm:p-5 rounded-2xl flex items-center justify-between text-left transition cursor-pointer"
           >
             <div>
               <span className="text-[10px] font-mono text-amber-400 uppercase block">
-                Exams Attempted
+                Completed Exams
               </span>
-              <span className="text-2xl font-black text-white">{completedExamsCount} Results</span>
+              <span className="text-xl sm:text-2xl font-black text-white">{completedExamsCount}</span>
             </div>
-            <Trophy className="w-7 h-7 text-amber-400" />
+            <Trophy className="w-6 h-6 text-amber-400" />
           </button>
         </div>
 
-        {/* TABS */}
+        {/* SIMPLE 5-TAB NAVIGATION */}
         <div className="flex overflow-x-auto border-b border-neutral-900 gap-6 text-xs font-bold whitespace-nowrap">
           <button
             onClick={() => setActiveTab("students")}
@@ -1289,7 +1295,7 @@ Ans: b`;
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Candidates Roster &amp; Slip Verification</span>
+            <span>Students &amp; Fee</span>
           </button>
 
           <button
@@ -1301,7 +1307,7 @@ Ans: b`;
             }`}
           >
             <Trophy className="w-4 h-4 text-amber-400" />
-            <span>Master Results &amp; PDF Sheet ({completedExamsCount})</span>
+            <span>Results &amp; Reports ({completedExamsCount})</span>
           </button>
 
           <button
@@ -1313,7 +1319,7 @@ Ans: b`;
             }`}
           >
             <FileUp className="w-4 h-4 text-amber-400" />
-            <span>Secret Exam &amp; Model Papers</span>
+            <span>Exam Papers</span>
           </button>
 
           <button
@@ -1325,7 +1331,7 @@ Ans: b`;
             }`}
           >
             <BookOpen className="w-4 h-4" />
-            <span>Syllabus &amp; Category Manager ({disciplines.length})</span>
+            <span>Syllabus</span>
           </button>
 
           <button
@@ -1337,11 +1343,11 @@ Ans: b`;
             }`}
           >
             <Settings className="w-4 h-4" />
-            <span>Portal Settings, Exam Time &amp; PIN</span>
+            <span>Settings &amp; PIN</span>
           </button>
         </div>
 
-        {/* TAB 1: CANDIDATES ROSTER */}
+        {/* TAB 1: STUDENTS & FEE */}
         {activeTab === "students" && (
           <div className="space-y-4">
             <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-neutral-950 border border-neutral-850 p-4 rounded-2xl">
@@ -1349,7 +1355,7 @@ Ans: b`;
                 <Search className="w-4 h-4 absolute left-3.5 top-3 text-neutral-500" />
                 <input
                   type="text"
-                  placeholder="Search candidate name or roll..."
+                  placeholder="Search name, roll no, or school..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full bg-black border border-neutral-800 rounded-xl pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-red-600"
@@ -1373,7 +1379,7 @@ Ans: b`;
                   onChange={(e) => setFilterCategory(e.target.value)}
                   className="bg-black border border-neutral-800 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 >
-                  <option value="all">All Disciplines</option>
+                  <option value="all">All Subjects</option>
                   {categoriesList.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -1386,10 +1392,10 @@ Ans: b`;
                   onChange={(e) => setPageSize(Number(e.target.value))}
                   className="bg-black border border-neutral-800 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono"
                 >
-                  <option value={10}>10 per page</option>
-                  <option value={15}>15 per page</option>
-                  <option value={25}>25 per page</option>
-                  <option value={50}>50 per page</option>
+                  <option value={10}>10 / page</option>
+                  <option value={15}>15 / page</option>
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
                 </select>
               </div>
             </div>
@@ -1399,14 +1405,14 @@ Ans: b`;
                 <table className="w-full text-left text-xs">
                   <thead className="bg-neutral-900/80 text-neutral-400 uppercase font-mono text-[10px] border-b border-neutral-850">
                     <tr>
-                      <th className="py-3 px-4">Roll Number</th>
-                      <th className="py-3 px-4">Candidate &amp; Father</th>
-                      <th className="py-3 px-4">Class &amp; Discipline</th>
+                      <th className="py-3 px-4">Roll No</th>
+                      <th className="py-3 px-4">Student &amp; Father</th>
+                      <th className="py-3 px-4">Grade &amp; Subject</th>
                       <th className="py-3 px-4">School</th>
                       <th className="py-3 px-4 text-center">Bank Slip</th>
                       <th className="py-3 px-4 text-center">Fee Status</th>
-                      <th className="py-3 px-4 text-center">Exam Result</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                      <th className="py-3 px-4 text-center">Score</th>
+                      <th className="py-3 px-4 text-right">Edit / Delete</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-900 text-neutral-300">
@@ -1483,7 +1489,7 @@ Ans: b`;
                                 type="button"
                                 onClick={() => handleOpenEdit(st)}
                                 className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-850 cursor-pointer"
-                                title="Edit Candidate Details"
+                                title="Edit Student or Reset Password"
                               >
                                 <Edit3 className="w-3.5 h-3.5 text-amber-400" />
                               </button>
@@ -1491,7 +1497,7 @@ Ans: b`;
                                 type="button"
                                 onClick={() => handleDeleteCandidate(st.rollNo)}
                                 className="p-1.5 rounded-lg text-neutral-500 hover:text-red-400 hover:bg-neutral-850 cursor-pointer"
-                                title="Delete Candidate"
+                                title="Delete Student"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1502,7 +1508,7 @@ Ans: b`;
                     ) : (
                       <tr>
                         <td colSpan={8} className="text-center py-8 text-neutral-500">
-                          No candidate records found matching current query.
+                          No student records found matching your filter.
                         </td>
                       </tr>
                     )}
@@ -1520,7 +1526,7 @@ Ans: b`;
                   <span className="font-bold text-white">
                     {Math.min(startIndex + pageSize, totalItems)}
                   </span>{" "}
-                  of <span className="font-bold text-white">{totalItems}</span> candidates
+                  of <span className="font-bold text-white">{totalItems}</span> students
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -1531,11 +1537,11 @@ Ans: b`;
                     className="px-3.5 py-1.5 bg-neutral-950 hover:bg-neutral-850 disabled:opacity-30 border border-neutral-800 text-white rounded-xl font-bold flex items-center gap-1 transition cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
-                    <span>Previous</span>
+                    <span>Prev</span>
                   </button>
 
                   <span className="px-3 py-1 bg-black border border-neutral-800 text-neutral-300 font-mono rounded-lg">
-                    Page {currentPage} of {totalPages}
+                    {currentPage} / {totalPages}
                   </span>
 
                   <button
@@ -1553,161 +1559,161 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 2: MASTER RESULTS & PDF EXPORT SHEET */}
+        {/* TAB 2: RESULTS & INDIVIDUAL REPORTS */}
         {activeTab === "results-sheet" && (
-          <div className="space-y-4 text-left">
-            <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
-                  CENTRAL EXAMINATION BACKUP
-                </span>
-                <h2 className="text-lg font-black text-white mt-0.5">
-                  Master Candidate Results Sheet ({masterResultRecords.length} Records)
-                </h2>
-                <p className="text-xs text-neutral-400 mt-0.5">
-                  Every candidate who completes the online exam is synced across all browsers and logged here.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                <div className="relative flex-1 md:w-60">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-neutral-500" />
-                  <input
-                    type="text"
-                    placeholder="Filter by name, roll, school..."
-                    value={resultSearch}
-                    onChange={(e) => setResultSearch(e.target.value)}
-                    className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
-                  />
+          <div className="space-y-8 text-left">
+            <div className="space-y-4">
+              <div className="bg-neutral-950 border border-neutral-850 p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-black text-white">
+                    All Exam Results ({masterResultRecords.length})
+                  </h2>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    View scores, filter students, or download the combined PDF report.
+                  </p>
                 </div>
 
-                <select
-                  value={resultFilterStatus}
-                  onChange={(e) => setResultFilterStatus(e.target.value as "completed" | "all")}
-                  className="bg-black border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white font-bold"
-                >
-                  <option value="completed">Completed Only ({completedExamsCount})</option>
-                  <option value="all">All Enrolled ({students.length})</option>
-                </select>
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  <div className="relative flex-1 md:w-60">
+                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-neutral-500" />
+                    <input
+                      type="text"
+                      placeholder="Filter by name, roll, grade..."
+                      value={resultSearch}
+                      onChange={(e) => setResultSearch(e.target.value)}
+                      className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleExportMasterResultsPDF(masterResultRecords)}
-                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/20"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Export Results PDF</span>
-                </button>
+                  <select
+                    value={resultFilterStatus}
+                    onChange={(e) => setResultFilterStatus(e.target.value as "completed" | "all")}
+                    className="bg-black border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                  >
+                    <option value="completed">Completed Only ({completedExamsCount})</option>
+                    <option value="all">All Registered ({students.length})</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => handleExportMasterResultsPDF(masterResultRecords)}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-red-600/20"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download All PDF</span>
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="bg-neutral-950 border border-neutral-850 rounded-2xl overflow-hidden shadow-2xl">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-900/80 text-neutral-400 uppercase font-mono text-[10px] border-b border-neutral-850">
-                    <tr>
-                      <th className="py-3 px-4">#</th>
-                      <th className="py-3 px-4">Roll No</th>
-                      <th className="py-3 px-4">Student Name</th>
-                      <th className="py-3 px-4">School / Institute</th>
-                      <th className="py-3 px-4">Grade</th>
-                      <th className="py-3 px-4 text-center">Score</th>
-                      <th className="py-3 px-4 text-center">Percentage</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-900 text-neutral-300">
-                    {masterResultRecords.length > 0 ? (
-                      masterResultRecords.map((r, idx) => {
-                        let pct = r.testPercentage;
-                        if (
-                          pct === undefined &&
-                          typeof r.testScore === "string" &&
-                          r.testScore.includes("/")
-                        ) {
-                          const [c, t] = r.testScore.split("/").map(Number);
-                          if (t > 0) pct = Math.round((c / t) * 100);
-                        }
-
-                        return (
-                          <tr
-                            key={r.rollNo + "_" + idx}
-                            className="hover:bg-neutral-900/40 transition"
-                          >
-                            <td className="py-3 px-4 font-mono text-neutral-500">{idx + 1}</td>
-                            <td className="py-3 px-4 font-mono font-bold text-red-400 whitespace-nowrap">
-                              {r.rollNo}
-                            </td>
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <span className="font-bold text-white block">{r.name}</span>
-                              <span className="text-[10px] text-neutral-500">{r.category}</span>
-                            </td>
-                            <td className="py-3 px-4 text-neutral-300 truncate max-w-xs">
-                              {r.school}
-                            </td>
-                            <td className="py-3 px-4 text-amber-400 font-semibold whitespace-nowrap">
-                              {r.grade}
-                            </td>
-                            <td className="py-3 px-4 text-center font-mono font-black text-white whitespace-nowrap">
-                              {r.testScore || "—"}
-                            </td>
-                            <td className="py-3 px-4 text-center font-mono font-bold whitespace-nowrap">
-                              {pct !== undefined ? (
-                                <span
-                                  className={`px-2 py-0.5 rounded border ${
-                                    pct >= 70
-                                      ? "bg-green-950/70 border-green-800 text-green-400"
-                                      : pct >= 40
-                                      ? "bg-amber-950/70 border-amber-800 text-amber-400"
-                                      : "bg-red-950/70 border-red-800 text-red-400"
-                                  }`}
-                                >
-                                  {pct}%
-                                </span>
-                              ) : (
-                                <span className="text-neutral-600">—</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-center whitespace-nowrap">
-                              {r.testScore ? (
-                                <span className="px-2.5 py-0.5 rounded-full bg-green-950 border border-green-800 text-green-400 text-[10px] font-bold uppercase">
-                                  Completed
-                                </span>
-                              ) : (
-                                <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-500 text-[10px] font-bold uppercase">
-                                  Pending
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    ) : (
+              <div className="bg-neutral-950 border border-neutral-850 rounded-2xl overflow-hidden shadow-2xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-neutral-900/80 text-neutral-400 uppercase font-mono text-[10px] border-b border-neutral-850">
                       <tr>
-                        <td colSpan={8} className="text-center py-10 text-neutral-500">
-                          No completed exam records match your filter.
-                        </td>
+                        <th className="py-3 px-4">#</th>
+                        <th className="py-3 px-4">Roll No</th>
+                        <th className="py-3 px-4">Student Name</th>
+                        <th className="py-3 px-4">School</th>
+                        <th className="py-3 px-4">Grade</th>
+                        <th className="py-3 px-4 text-center">Score</th>
+                        <th className="py-3 px-4 text-center">Percentage</th>
+                        <th className="py-3 px-4 text-center">Status</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-900 text-neutral-300">
+                      {masterResultRecords.length > 0 ? (
+                        masterResultRecords.map((r, idx) => {
+                          let pct = r.testPercentage;
+                          if (
+                            pct === undefined &&
+                            typeof r.testScore === "string" &&
+                            r.testScore.includes("/")
+                          ) {
+                            const [c, t] = r.testScore.split("/").map(Number);
+                            if (t > 0) pct = Math.round((c / t) * 100);
+                          }
+
+                          return (
+                            <tr
+                              key={r.rollNo + "_" + idx}
+                              className="hover:bg-neutral-900/40 transition"
+                            >
+                              <td className="py-3 px-4 font-mono text-neutral-500">{idx + 1}</td>
+                              <td className="py-3 px-4 font-mono font-bold text-red-400 whitespace-nowrap">
+                                {r.rollNo}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <span className="font-bold text-white block">{r.name}</span>
+                                <span className="text-[10px] text-neutral-500">{r.category}</span>
+                              </td>
+                              <td className="py-3 px-4 text-neutral-300 truncate max-w-xs">
+                                {r.school}
+                              </td>
+                              <td className="py-3 px-4 text-amber-400 font-semibold whitespace-nowrap">
+                                {r.grade}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono font-black text-white whitespace-nowrap">
+                                {r.testScore || "—"}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono font-bold whitespace-nowrap">
+                                {pct !== undefined ? (
+                                  <span
+                                    className={`px-2 py-0.5 rounded border ${
+                                      pct >= 70
+                                        ? "bg-green-950/70 border-green-800 text-green-400"
+                                        : pct >= 40
+                                        ? "bg-amber-950/70 border-amber-800 text-amber-400"
+                                        : "bg-red-950/70 border-red-800 text-red-400"
+                                    }`}
+                                  >
+                                    {pct}%
+                                  </span>
+                                ) : (
+                                  <span className="text-neutral-600">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                {r.testScore ? (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-green-950 border border-green-800 text-green-400 text-[10px] font-bold uppercase">
+                                    Completed
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-500 text-[10px] font-bold uppercase">
+                                    Pending
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        <tr>
+                          <td colSpan={8} className="text-center py-10 text-neutral-500">
+                            No completed exam records match your filter.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
+
+            {/* Individual Student Progress & Print Report placed cleanly inside Results tab */}
+            <StudentProgressViewer />
           </div>
         )}
 
-        {/* TAB 3: SECRET REAL EXAM & MODEL PAPER EDITOR */}
+        {/* TAB 3: EXAM PAPERS (REAL EXAM vs MODEL PAPER) */}
         {activeTab === "paper-uploader" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-left">
             <div className="lg:col-span-8 bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-900 pb-4">
                 <div>
-                  <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
-                    SEPARATE SECRET &amp; PRACTICE PAPER VAULT
-                  </span>
-                  <h2 className="text-xl font-black text-white mt-0.5">
-                    Upload &amp; Edit Grade Papers
-                  </h2>
+                  <h2 className="text-xl font-black text-white">Upload or Edit Exam Papers</h2>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Keep Real Exam Papers separate from Public Practice Model Papers.
+                  </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1716,7 +1722,7 @@ Ans: b`;
                     className="px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-bold text-green-400 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>Load Saved Paper to Edit</span>
+                    <span>Load Existing Paper</span>
                   </button>
                   <button
                     type="button"
@@ -1724,12 +1730,11 @@ Ans: b`;
                     className="px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-bold text-amber-400 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Format Example</span>
+                    <span>Sample Format</span>
                   </button>
                 </div>
               </div>
 
-              {/* SECRET REAL EXAM vs PUBLIC MODEL PAPER SWITCHER */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -1751,10 +1756,10 @@ Ans: b`;
                   />
                   <div>
                     <span className="text-xs font-black text-white block">
-                      Secret Real Exam Paper (Admin Only)
+                      1. Real Exam Paper (Private)
                     </span>
                     <span className="text-[11px] text-neutral-400 block mt-0.5">
-                      Hidden from Model Papers &amp; public. Unlocks ONLY inside Exam Terminal for fee-approved students.
+                      Hidden from public. Only approved students see this inside the Exam Terminal.
                     </span>
                   </div>
                 </button>
@@ -1779,10 +1784,10 @@ Ans: b`;
                   />
                   <div>
                     <span className="text-xs font-black text-white block">
-                      Public Model / Practice Paper
+                      2. Practice Model Paper (Public)
                     </span>
                     <span className="text-[11px] text-neutral-400 block mt-0.5">
-                      Shown on /paper-pattern for student practice. Never used as the secret real exam.
+                      Shown on the Model Papers page for free student practice.
                     </span>
                   </div>
                 </button>
@@ -1797,7 +1802,7 @@ Ans: b`;
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Target Grade</label>
+                  <label className="block text-neutral-400 font-bold mb-1">Grade</label>
                   <select
                     value={selectedUploadGrade}
                     onChange={(e) => setSelectedUploadGrade(e.target.value)}
@@ -1812,9 +1817,7 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">
-                    Subject / Discipline
-                  </label>
+                  <label className="block text-neutral-400 font-bold mb-1">Subject</label>
                   <select
                     value={uploadSubject}
                     onChange={(e) => setUploadSubject(e.target.value)}
@@ -1828,9 +1831,7 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">
-                    Paper Label (Display)
-                  </label>
+                  <label className="block text-neutral-400 font-bold mb-1">Label</label>
                   <input
                     type="text"
                     value={uploadDuration}
@@ -1840,14 +1841,14 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Upload Mode</label>
+                  <label className="block text-neutral-400 font-bold mb-1">Save Mode</label>
                   <select
                     value={uploadMode}
                     onChange={(e) => setUploadMode(e.target.value as "replace" | "append")}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white focus:border-red-600 focus:outline-none"
                   >
-                    <option value="replace">Replace Grade Paper</option>
-                    <option value="append">Append to Existing</option>
+                    <option value="replace">Replace Paper</option>
+                    <option value="append">Add to Existing</option>
                   </select>
                 </div>
               </div>
@@ -1855,7 +1856,7 @@ Ans: b`;
               <div className="bg-black border border-dashed border-neutral-800 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <span className="text-neutral-400 flex items-center gap-2">
                   <Upload className="w-4 h-4 text-red-500" />
-                  <span>Upload a .TXT file or paste/edit MCQs directly below:</span>
+                  <span>Upload a .TXT file or paste MCQs below:</span>
                 </span>
                 <input
                   type="file"
@@ -1867,23 +1868,22 @@ Ans: b`;
 
               <div>
                 <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                  Paste or Edit{" "}
+                  Questions for{" "}
                   <span
                     className={
                       paperTarget === "real_exam_papers" ? "text-red-400" : "text-amber-400"
                     }
                   >
                     {paperTarget === "real_exam_papers"
-                      ? "SECRET REAL EXAM"
-                      : "PUBLIC MODEL PAPER"}
-                  </span>{" "}
-                  Questions (English Only)
+                      ? "REAL EXAM (PRIVATE)"
+                      : "MODEL PAPER (PUBLIC)"}
+                  </span>
                 </label>
                 <textarea
-                  rows={12}
+                  rows={10}
                   value={rawMcqText}
                   onChange={(e) => setRawMcqText(e.target.value)}
-                  placeholder={`Paste your MCQs here in this format:\n\n1. What is the capital of Pakistan?\na) Karachi\nb) Islamabad\nc) Lahore\nAns: b\n\n2. How many provinces are in Pakistan?\na) 3\nb) 4\nc) 5\nAns: b`}
+                  placeholder={`1. What is the capital of Pakistan?\na) Karachi\nb) Islamabad\nc) Lahore\nAns: b`}
                   className="w-full bg-black border border-neutral-800 rounded-2xl p-4 text-xs font-mono text-neutral-100 focus:outline-none focus:border-red-600 leading-relaxed"
                 />
               </div>
@@ -1894,7 +1894,7 @@ Ans: b`;
                   onClick={handlePreviewMCQs}
                   className="px-5 py-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white font-bold rounded-xl text-xs cursor-pointer"
                 >
-                  Validate &amp; Preview ({parseBulkMCQs(rawMcqText, "").length} Detected)
+                  Check Format ({parseBulkMCQs(rawMcqText, "").length} Detected)
                 </button>
 
                 <button
@@ -1909,8 +1909,8 @@ Ans: b`;
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
                     {paperTarget === "real_exam_papers"
-                      ? "Save to Secret Exam Vault"
-                      : "Publish to Public Model Papers"}
+                      ? "Save Real Exam Paper"
+                      : "Publish Model Paper"}
                   </span>
                 </button>
               </div>
@@ -1918,7 +1918,7 @@ Ans: b`;
               {parsedPreview.length > 0 && (
                 <div className="bg-black border border-neutral-800 rounded-2xl p-4 space-y-2 max-h-60 overflow-y-auto">
                   <span className="text-[11px] font-bold text-green-400 uppercase block">
-                    Previewing {parsedPreview.length} Validated Questions:
+                    Preview ({parsedPreview.length} Questions):
                   </span>
                   {parsedPreview.slice(0, 10).map((item) => (
                     <div key={item.id} className="text-xs border-b border-neutral-900 pb-2">
@@ -1933,22 +1933,14 @@ Ans: b`;
                       </p>
                     </div>
                   ))}
-                  {parsedPreview.length > 10 && (
-                    <p className="text-[11px] text-neutral-500">
-                      ...and {parsedPreview.length - 10} more questions ready to publish.
-                    </p>
-                  )}
                 </div>
               )}
             </div>
 
             <div className="lg:col-span-4 bg-neutral-950 border border-neutral-850 rounded-3xl p-6 space-y-4 shadow-2xl h-fit">
               <h3 className="text-base font-black text-white border-b border-neutral-900 pb-3">
-                Grade-Wise Vault Status
+                Grade Status
               </h3>
-              <p className="text-xs text-neutral-400">
-                Secret Real Exam Papers are locked for Admin &amp; Exam Terminal only. Model Papers remain separate for student practice.
-              </p>
 
               <div className="space-y-2.5">
                 {GRADE_OPTIONS.map((g) => {
@@ -1963,8 +1955,7 @@ Ans: b`;
 
                       <div className="flex items-center justify-between text-[11px]">
                         <span className={secret ? "text-red-400 font-semibold" : "text-neutral-500"}>
-                          Secret Exam:{" "}
-                          {secret ? `${secret.questions.length} MCQs` : "Not Uploaded"}
+                          Real Exam: {secret ? `${secret.questions.length} MCQs` : "Not Uploaded"}
                         </span>
                         {secret && (
                           <button
@@ -1979,8 +1970,7 @@ Ans: b`;
 
                       <div className="flex items-center justify-between text-[11px]">
                         <span className={model ? "text-amber-400 font-semibold" : "text-neutral-500"}>
-                          Model Paper:{" "}
-                          {model ? `${model.questions.length} Custom MCQs` : "30 Default"}
+                          Model Paper: {model ? `${model.questions.length} MCQs` : "Default"}
                         </span>
                         {model && (
                           <button
@@ -2000,22 +1990,20 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 4: SYLLABUS & CATEGORY MANAGER */}
+        {/* TAB 4: SYLLABUS */}
         {activeTab === "syllabus" && (
           <div className="space-y-6 text-left">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-xl font-black text-white">
-                  Curriculum Disciplines &amp; Syllabus Outlines
-                </h2>
+                <h2 className="text-xl font-black text-white">Subjects &amp; Syllabus</h2>
                 <p className="text-xs text-neutral-400 mt-0.5">
-                  Edit headings, add points, or revise syllabus criteria for any category here.
+                  Update syllabus topics for each subject here.
                 </p>
               </div>
 
               {syllabusSaved && (
                 <span className="text-xs text-green-400 font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> Syllabus Synced to Cloud!
+                  <CheckCircle2 className="w-4 h-4" /> Syllabus Saved!
                 </span>
               )}
             </div>
@@ -2035,13 +2023,13 @@ Ans: b`;
                         className="px-3 py-1 bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-amber-400 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit Syllabus</span>
+                        <span>Edit</span>
                       </button>
                     </div>
 
                     <div>
                       <span className="text-[10px] font-mono text-red-400 uppercase font-bold block mb-1">
-                        Primary Division (Grades 1-5): {cat.primaryTitle}
+                        Grades 1-5: {cat.primaryTitle}
                       </span>
                       <ul className="space-y-1 text-xs text-neutral-400 list-disc pl-4">
                         {cat.primaryPoints.slice(0, 3).map((pt: string, idx: number) => (
@@ -2052,7 +2040,7 @@ Ans: b`;
 
                     <div className="pt-2 border-t border-neutral-900">
                       <span className="text-[10px] font-mono text-amber-400 uppercase font-bold block mb-1">
-                        Secondary Division (Grades 6-10): {cat.secondaryTitle}
+                        Grades 6-10: {cat.secondaryTitle}
                       </span>
                       <ul className="space-y-1 text-xs text-neutral-400 list-disc pl-4">
                         {cat.secondaryPoints.slice(0, 3).map((pt: string, idx: number) => (
@@ -2067,21 +2055,21 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 5: PORTAL SETTINGS, EXAM TIME & PIN */}
+        {/* TAB 5: SETTINGS & PIN */}
         {activeTab === "settings" && (
           <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 max-w-2xl space-y-6 text-left shadow-2xl">
             <h2 className="text-xl font-black text-white">
-              Contest Parameters, Admin Exam Timer &amp; Security PIN
+              Contest Dates, Exam Time &amp; Admin PIN
             </h2>
             {settingsSaved && (
               <div className="bg-green-950/80 border border-green-800 text-green-300 p-3.5 rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-2">
-                <span>✓ Settings, Exam Duration &amp; PIN synced to Cloud across all devices!</span>
+                <span>✓ Settings &amp; PIN saved!</span>
                 <button
                   type="button"
                   onClick={() => handleAdminLogout(false)}
                   className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-black font-black rounded-lg text-[11px] cursor-pointer"
                 >
-                  Lock &amp; Test New PIN
+                  Lock &amp; Test PIN
                 </button>
               </div>
             )}
@@ -2099,7 +2087,7 @@ Ans: b`;
                   />
                 </div>
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1">Examination Date</label>
+                  <label className="block text-neutral-300 font-bold mb-1">Exam Date</label>
                   <input
                     type="text"
                     value={examDate}
@@ -2118,18 +2106,16 @@ Ans: b`;
                 </div>
               </div>
 
-              {/* ADMIN-ONLY CUSTOM EXAM TIMER */}
               <div className="bg-neutral-900/60 border border-amber-800/50 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-amber-400 font-bold text-xs flex items-center gap-1.5">
                     <Clock className="w-4 h-4" />
-                    <span>Official Paper Duration (Admin Only — Users Cannot Change)</span>
+                    <span>Official Exam Time Limit</span>
                   </label>
                   <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded bg-black border border-neutral-800 text-green-400">
-                    Active:{" "}
                     {examDurationMinutes === 0
                       ? "No Time Limit"
-                      : `${examDurationMinutes} Minutes (${(examDurationMinutes / 60).toFixed(1)} hrs)`}
+                      : `${examDurationMinutes} Minutes`}
                   </span>
                 </div>
 
@@ -2138,8 +2124,8 @@ Ans: b`;
                     { label: "No Time Limit", val: 0 },
                     { label: "15 Mins", val: 15 },
                     { label: "30 Mins", val: 30 },
-                    { label: "1 Hour (60m)", val: 60 },
-                    { label: "2 Hours (120m)", val: 120 },
+                    { label: "1 Hour", val: 60 },
+                    { label: "2 Hours", val: 120 },
                   ].map((preset) => (
                     <button
                       key={preset.val}
@@ -2158,7 +2144,7 @@ Ans: b`;
 
                 <div>
                   <label className="block text-neutral-400 font-bold mb-1">
-                    Or Enter Any Custom Minutes (0 = No Time Limit, 120 = 2 Hours, etc.)
+                    Custom Minutes (0 = No Time Limit)
                   </label>
                   <input
                     type="number"
@@ -2183,7 +2169,7 @@ Ans: b`;
                 </div>
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1">
-                    Helpline WhatsApp
+                    WhatsApp Helpline
                   </label>
                   <input
                     type="text"
@@ -2196,11 +2182,11 @@ Ans: b`;
 
               <div>
                 <label className="block text-neutral-300 font-bold mb-1">
-                  New Admin Access PIN (Optional — Leave blank to keep current PIN)
+                  New Admin PIN (Optional — Leave blank to keep current)
                 </label>
                 <input
                   type="text"
-                  placeholder="Enter new PIN (min 4 chars) to change..."
+                  placeholder="Enter new PIN (min 4 chars)..."
                   value={adminPin}
                   onChange={(e) => setAdminPin(e.target.value)}
                   className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white font-mono"
@@ -2210,7 +2196,7 @@ Ans: b`;
               <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2 text-amber-400 font-bold text-xs">
                   <KeyRound className="w-4 h-4" />
-                  <span>PIN Recovery Question &amp; Secret Key (Cloud Synced)</span>
+                  <span>PIN Recovery Question &amp; Answer</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -2243,11 +2229,38 @@ Ans: b`;
                 type="submit"
                 className="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase cursor-pointer"
               >
-                Save &amp; Sync Settings to Cloud
+                Save Settings
               </button>
             </form>
           </div>
         )}
+
+        {/* COLLAPSIBLE OPTIONAL TOOLS (KEEPS MAIN DASHBOARD LIGHT & CLEAN) */}
+        <div className="pt-4 border-t border-neutral-900">
+          <button
+            type="button"
+            onClick={() => setShowExtraTools((v) => !v)}
+            className="px-4 py-2.5 bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 rounded-xl text-xs font-bold text-neutral-400 hover:text-white inline-flex items-center gap-2 cursor-pointer transition"
+          >
+            {showExtraTools ? (
+              <ChevronUp className="w-4 h-4 text-amber-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-amber-400" />
+            )}
+            <span>
+              {showExtraTools
+                ? "Hide Extra Site Tools (Gallery & Downloads)"
+                : "Show Extra Site Tools (Gallery & Downloads)"}
+            </span>
+          </button>
+
+          {showExtraTools && (
+            <div className="mt-6 space-y-8">
+              <GalleryPhotoManager />
+              <DownloadsManager />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* VIEW BANK DEPOSIT SLIP MODAL */}
@@ -2262,7 +2275,7 @@ Ans: b`;
               <X className="w-5 h-5" />
             </button>
             <h3 className="text-base font-black">
-              Bank Deposit Slip — {viewingSlip.rollNo} ({viewingSlip.name})
+              Bank Slip — {viewingSlip.rollNo} ({viewingSlip.name})
             </h3>
             <p className="text-xs text-neutral-400">File: {viewingSlip.depositSlipName}</p>
             {viewingSlip.depositSlipData?.startsWith("data:image") ? (
@@ -2300,7 +2313,7 @@ Ans: b`;
 
             <form onSubmit={handleSaveDiscipline} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-bold text-neutral-300 mb-1">Discipline Name</label>
+                <label className="block font-bold text-neutral-300 mb-1">Subject Name</label>
                 <input
                   type="text"
                   required
@@ -2312,7 +2325,7 @@ Ans: b`;
 
               <div className="bg-neutral-900/60 p-3 rounded-xl border border-neutral-850 space-y-2">
                 <span className="text-[10px] font-mono text-red-400 uppercase font-bold block">
-                  Primary Division (Grades 1-5)
+                  Grades 1-5
                 </span>
                 <input
                   type="text"
@@ -2332,7 +2345,7 @@ Ans: b`;
 
               <div className="bg-neutral-900/60 p-3 rounded-xl border border-neutral-850 space-y-2">
                 <span className="text-[10px] font-mono text-amber-400 uppercase font-bold block">
-                  Secondary Division (Grades 6-10)
+                  Grades 6-10
                 </span>
                 <input
                   type="text"
@@ -2362,7 +2375,7 @@ Ans: b`;
                   type="submit"
                   className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
-                  Save Syllabus Changes
+                  Save Changes
                 </button>
               </div>
             </form>
@@ -2370,7 +2383,7 @@ Ans: b`;
         </div>
       )}
 
-      {/* EDIT CANDIDATE MODAL */}
+      {/* EDIT STUDENT MODAL */}
       {editingCandidate && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 max-w-lg w-full space-y-4 text-white relative shadow-2xl text-left my-8">
@@ -2382,12 +2395,12 @@ Ans: b`;
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-base font-black">Edit Candidate: {editingCandidate.rollNo}</h3>
+            <h3 className="text-base font-black">Edit Student: {editingCandidate.rollNo}</h3>
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Candidate Name</label>
+                  <label className="block text-neutral-400 font-bold mb-1">Student Name</label>
                   <input
                     type="text"
                     required
@@ -2412,9 +2425,7 @@ Ans: b`;
               </div>
 
               <div>
-                <label className="block text-neutral-400 font-bold mb-1">
-                  School / Institution
-                </label>
+                <label className="block text-neutral-400 font-bold mb-1">School Name</label>
                 <input
                   type="text"
                   required
@@ -2426,7 +2437,7 @@ Ans: b`;
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">Grade / Class</label>
+                  <label className="block text-neutral-400 font-bold mb-1">Grade</label>
                   <select
                     value={editFormData.grade}
                     onChange={(e) => setEditFormData({ ...editFormData, grade: e.target.value })}
@@ -2447,9 +2458,7 @@ Ans: b`;
                 </div>
 
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">
-                    Discipline Category
-                  </label>
+                  <label className="block text-neutral-400 font-bold mb-1">Subject</label>
                   <select
                     value={editFormData.category}
                     onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
@@ -2466,7 +2475,7 @@ Ans: b`;
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-neutral-400 font-bold mb-1">School WhatsApp</label>
+                  <label className="block text-neutral-400 font-bold mb-1">WhatsApp</label>
                   <input
                     type="text"
                     value={editFormData.phone}
@@ -2525,12 +2534,6 @@ Ans: b`;
           </div>
         </div>
       )}
-
-      <div className="max-w-7xl mx-auto mt-10 space-y-10">
-        <GalleryPhotoManager />
-        <StudentProgressViewer />
-        <DownloadsManager />
-      </div>
     </div>
   );
 }

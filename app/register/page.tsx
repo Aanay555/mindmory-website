@@ -22,6 +22,44 @@ import {
   KeyRound,
 } from "lucide-react";
 
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image"));
+      img.onload = () => {
+        const maxWidth = 1000;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(typeof reader.result === "string" ? reader.result : "");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      if (typeof reader.result === "string") {
+        img.src = reader.result;
+      } else {
+        reject(new Error("Unreadable file"));
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function RegisterPage() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,7 +102,7 @@ export default function RegisterPage() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleSlipUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) {
       setDepositSlipName("");
@@ -72,8 +110,28 @@ export default function RegisterPage() {
       return;
     }
 
-    if (file.size > 3 * 1024 * 1024) {
-      alert("Please upload a Bank Deposit Slip smaller than 3MB (JPG, PNG, or PDF).");
+    if (file.type.startsWith("image/")) {
+      if (file.size > 8 * 1024 * 1024) {
+        alert("Please select an image smaller than 8MB.");
+        e.target.value = "";
+        return;
+      }
+      setDepositSlipName(file.name);
+      try {
+        const compressed = await compressImageToDataUrl(file);
+        setDepositSlipData(compressed);
+      } catch {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") setDepositSlipData(reader.result);
+        };
+        reader.readAsDataURL(file);
+      }
+      return;
+    }
+
+    if (file.size > 1.5 * 1024 * 1024) {
+      alert("Please upload a PDF smaller than 1.5MB (or upload a photo/screenshot of the slip).");
       e.target.value = "";
       return;
     }
@@ -192,7 +250,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
       <section className="relative overflow-hidden border-b border-neutral-800">
         <img
           src="https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=1600&q=95"
-          alt="MINDMORY School Institutional Registration"
+          alt="MINDMORY School Registration"
           className="w-full h-56 sm:h-64 object-cover object-center brightness-95 contrast-105"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/30 flex items-center">
@@ -204,14 +262,11 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Home</span>
             </Link>
-            <span className="text-[10px] font-mono font-bold tracking-widest text-amber-300 uppercase block drop-shadow">
-              CENTRAL ENROLLMENT SECRETARIAT • INSTITUTIONAL PORTAL
-            </span>
             <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight drop-shadow">
-              Candidate Competition Registration
+              Student Competition Registration
             </h1>
             <p className="text-xs text-neutral-200 leading-relaxed max-w-2xl drop-shadow">
-              Register candidate details and create your Email &amp; Password to access your Candidate Desk and Exam Terminal.
+              Fill in student details and create your Email &amp; Password to log in and take the online exam.
             </p>
           </div>
         </div>
@@ -222,13 +277,13 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
           <div className="space-y-1">
             <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" />
-              <span>OFFICIAL OFFLINE / BULK SCHOOL FORM</span>
+              <span>OFFLINE / BULK SCHOOL FORM</span>
             </span>
             <h2 className="text-sm sm:text-base font-black text-white">
-              Download MINDMORY Registration Form (PDF)
+              Download Registration Form (PDF)
             </h2>
             <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Schools registering multiple students can download the official registration form, fill it out, and send it via WhatsApp or Secretariat mailing address.
+              Schools registering multiple students can download the offline form and send it via WhatsApp.
             </p>
           </div>
 
@@ -253,10 +308,10 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   </div>
                   <div>
                     <span className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-bold block">
-                      REGISTERED &amp; LOGGED IN • VERIFICATION PENDING
+                      REGISTERED &amp; LOGGED IN • FEE PENDING APPROVAL
                     </span>
                     <h3 className="text-base font-black text-white">
-                      Candidate Provisional Slip Issued
+                      Registration Slip Issued
                     </h3>
                   </div>
                 </div>
@@ -279,7 +334,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-neutral-500 block">Candidate Name:</span>
+                    <span className="text-neutral-500 block">Student Name:</span>
                     <span className="font-bold text-white text-sm">{formData.candidateName}</span>
                   </div>
                   <div>
@@ -287,25 +342,25 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     <span className="font-bold text-green-400">{formData.schoolEmail}</span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Institution / School:</span>
+                    <span className="text-neutral-500 block">School:</span>
                     <span className="font-bold text-neutral-200">{formData.schoolName}</span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Class &amp; Category:</span>
+                    <span className="text-neutral-500 block">Grade &amp; Subject:</span>
                     <span className="font-bold text-amber-400">
                       {formData.grade} — {formData.discipline}
                     </span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">School WhatsApp:</span>
+                    <span className="text-neutral-500 block">WhatsApp:</span>
                     <span className="font-bold text-neutral-200">
                       {formData.countryCode} {formData.schoolPhone}
                     </span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Bank Deposit Slip:</span>
+                    <span className="text-neutral-500 block">Bank Slip:</span>
                     <span className="font-bold text-green-400">
-                      {depositSlipName || "Submitted / Pending WhatsApp"}
+                      {depositSlipName || "Pending WhatsApp"}
                     </span>
                   </div>
                 </div>
@@ -314,10 +369,10 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <div className="bg-neutral-900/70 border border-neutral-800 p-5 rounded-2xl space-y-3">
                 <div className="flex items-center gap-2 text-white font-bold text-xs">
                   <FileCheck2 className="w-4 h-4 text-red-500" />
-                  <span>Next Step: Fee Verification &amp; Password Login</span>
+                  <span>Next Step: Fee Verification</span>
                 </div>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Save your Roll Number (<strong className="text-white">{issuedRollNo}</strong>), Email, and Password. Entry fee per candidate is <strong className="text-white">PKR {feeAmount}</strong>.
+                  Save your Roll Number (<strong className="text-white">{issuedRollNo}</strong>), Email, and Password. Entry fee is <strong className="text-white">PKR {feeAmount}</strong>.
                 </p>
 
                 <div className="pt-1 flex flex-wrap items-center gap-3">
@@ -328,7 +383,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     className="inline-flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-green-600/30"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>Send Deposit Slip on WhatsApp →</span>
+                    <span>Send Slip on WhatsApp →</span>
                   </a>
 
                   <Link
@@ -336,7 +391,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     className="inline-flex items-center gap-2 px-4 py-2.5 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-neutral-200 rounded-xl text-xs font-bold transition"
                   >
                     <Laptop className="w-4 h-4 text-red-500" />
-                    <span>Open Candidate Desk</span>
+                    <span>Go to Candidate Desk</span>
                   </Link>
                 </div>
               </div>
@@ -348,7 +403,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   className="px-5 py-3 bg-neutral-900 hover:bg-neutral-850 border border-neutral-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <PlusCircle className="w-4 h-4 text-green-400" />
-                  <span>Register Another School Candidate</span>
+                  <span>Register Another Student</span>
                 </button>
               </div>
             </div>
@@ -365,7 +420,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-red-500" />
-                    <span>Candidate Full Name</span>
+                    <span>Student Full Name</span>
                   </label>
                   <input
                     type="text"
@@ -410,9 +465,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1.5">
-                    Candidate Class/Grade
-                  </label>
+                  <label className="block text-neutral-300 font-bold mb-1.5">Class / Grade</label>
                   <select
                     name="grade"
                     value={formData.grade}
@@ -434,9 +487,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 </div>
 
                 <div>
-                  <label className="block text-neutral-300 font-bold mb-1.5">
-                    Competition Category
-                  </label>
+                  <label className="block text-neutral-300 font-bold mb-1.5">Subject</label>
                   <select
                     name="discipline"
                     value={formData.discipline}
@@ -456,7 +507,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                     type="text"
                     name="city"
                     required
-                    placeholder="e.g. Karachi / Lahore / Islamabad"
+                    placeholder="e.g. Karachi / Lahore"
                     value={formData.city}
                     onChange={handleChange}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
@@ -468,7 +519,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                     <Phone className="w-3.5 h-3.5 text-green-500" />
-                    <span>School WhatsApp Number</span>
+                    <span>WhatsApp Number</span>
                   </label>
                   <div className="flex items-center">
                     <select
@@ -516,7 +567,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <div>
                 <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Create Account Password (Required for Login &amp; Exam)</span>
+                  <span>Create Password (Required for Login &amp; Exam)</span>
                 </label>
                 <input
                   type="password"
@@ -528,15 +579,12 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   onChange={handleChange}
                   className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
                 />
-                <p className="text-[10px] text-neutral-500 mt-1">
-                  You will use your Email (or Roll Number) and this Password to sign in next time.
-                </p>
               </div>
 
               <div>
                 <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                   <Upload className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Bank Deposit Slip Upload (JPG, PNG, or PDF)</span>
+                  <span>Bank Deposit Slip (JPG, PNG, or PDF)</span>
                 </label>
                 <div className="bg-black border border-dashed border-neutral-700 hover:border-red-600 rounded-xl p-4 transition">
                   <input
@@ -548,7 +596,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   {depositSlipName && (
                     <p className="mt-2 text-[11px] text-green-400 font-semibold flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Selected file: {depositSlipName}</span>
+                      <span>Selected: {depositSlipName}</span>
                     </p>
                   )}
                 </div>
@@ -557,7 +605,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <div className="bg-neutral-900/60 border border-neutral-850 p-4 rounded-2xl flex items-start gap-3">
                 <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                 <p className="text-[11px] text-neutral-400 leading-relaxed">
-                  Fee per candidate is <span className="text-white font-bold">PKR {feeAmount}</span>. Submission saves directly to the central database in Pending status. Once verified by Admin, test access is enabled.
+                  Entry fee is <span className="text-white font-bold">PKR {feeAmount}</span>. Once Admin approves your fee slip, you can launch the online exam.
                 </p>
               </div>
 
@@ -569,8 +617,8 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 <UserCheck className="w-4 h-4" />
                 <span>
                   {isSubmitting
-                    ? "Saving to Database..."
-                    : "Confirm & Generate Candidate Roll Number"}
+                    ? "Saving..."
+                    : "Confirm Registration & Generate Roll Number"}
                 </span>
               </button>
             </form>

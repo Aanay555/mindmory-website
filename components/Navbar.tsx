@@ -7,15 +7,11 @@ import {
   Menu,
   X,
   Home,
-  Info,
   BookOpen,
   FileText,
-  Image as ImageIcon,
-  Download,
-  Phone,
+  Trophy,
   UserPlus,
   Laptop,
-  Trophy,
   ChevronRight,
   LogOut,
   ShieldCheck,
@@ -26,11 +22,7 @@ const MAIN_PAGES = [
   { href: "/", label: "Home", icon: Home },
   { href: "/syllabus", label: "Syllabus", icon: BookOpen },
   { href: "/paper-pattern", label: "Model Papers", icon: FileText },
-  { href: "/downloads", label: "Downloads", icon: Download },
-  { href: "/gallery", label: "Gallery", icon: ImageIcon },
   { href: "/results", label: "Results", icon: Trophy },
-  { href: "/about", label: "About Us", icon: Info },
-  { href: "/contact", label: "Contact", icon: Phone },
 ];
 
 interface PortalUser {
@@ -218,15 +210,15 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
         <NavbarBrandLogo onClick={() => setMobileOpen(false)} />
 
-        {/* DESKTOP MENU */}
-        <nav className="hidden xl:flex items-center gap-1 text-xs font-bold">
+        {/* CLEAN DESKTOP MENU (ESSENTIAL LINKS ONLY) */}
+        <nav className="hidden lg:flex items-center gap-1.5 text-xs font-bold">
           {MAIN_PAGES.map((item) => {
             const active = isLinkActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`px-3 py-1.5 rounded-lg transition ${
+                className={`px-3.5 py-1.5 rounded-lg transition ${
                   active
                     ? "bg-red-600 text-white shadow-md shadow-red-600/30"
                     : item.href === "/results"
@@ -240,7 +232,7 @@ export default function Navbar() {
           })}
 
           {isAdmin ? (
-            <div className="flex items-center gap-1.5 ml-1">
+            <div className="flex items-center gap-1.5 ml-2">
               <Link
                 href="/admin"
                 className="px-3 py-1.5 rounded-lg border bg-red-950/70 border-red-700 text-red-300 hover:text-white transition flex items-center gap-1.5"
@@ -259,7 +251,7 @@ export default function Navbar() {
               </button>
             </div>
           ) : portalUser ? (
-            <div className="flex items-center gap-1.5 ml-1">
+            <div className="flex items-center gap-1.5 ml-2">
               <Link
                 href="/student-login"
                 className="px-3 py-1.5 rounded-lg border bg-green-950/60 border-green-700 text-green-300 hover:text-white transition flex items-center gap-1.5"
@@ -282,7 +274,7 @@ export default function Navbar() {
             <>
               <Link
                 href="/student-login"
-                className={`px-3 py-1.5 rounded-lg border transition flex items-center gap-1.5 ml-1 ${
+                className={`px-3.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 ml-2 ${
                   isLinkActive("/student-login")
                     ? "bg-amber-400 text-black border-amber-300"
                     : "bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-100 hover:text-white"
@@ -312,7 +304,7 @@ export default function Navbar() {
           aria-label="Toggle Navigation Menu"
           aria-expanded={mobileOpen}
           onClick={() => setMobileOpen((prev) => !prev)}
-          className="xl:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 hover:border-red-600 text-white shrink-0 cursor-pointer transition"
+          className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 hover:border-red-600 text-white shrink-0 cursor-pointer transition"
         >
           {mobileOpen ? (
             <>
@@ -332,16 +324,7 @@ export default function Navbar() {
 
       {/* MOBILE DRAWER MENU */}
       {mobileOpen && (
-        <div className="xl:hidden bg-neutral-950 border-t border-neutral-800 mt-2.5 pt-3 pb-5 px-1 space-y-3 max-h-[85vh] overflow-y-auto">
-          <div className="flex items-center justify-between px-2">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-neutral-400">
-              All Pages
-            </span>
-            <span className="text-[10px] font-mono text-amber-400">
-              Active Page: {pathname}
-            </span>
-          </div>
-
+        <div className="lg:hidden bg-neutral-950 border-t border-neutral-800 mt-2.5 pt-3 pb-5 px-1 space-y-3 max-h-[85vh] overflow-y-auto">
           <nav className="space-y-1.5">
             {MAIN_PAGES.map((item) => {
               const Icon = item.icon;
@@ -368,26 +351,14 @@ export default function Navbar() {
                     >
                       <Icon className="w-4 h-4" />
                     </span>
-                    <div>
-                      <span className="block">{item.label}</span>
-                      <span className="text-[10px] font-mono font-normal text-neutral-400">
-                        {item.href}
-                      </span>
-                    </div>
+                    <span className="block">{item.label}</span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {active && (
-                      <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-red-600 text-white">
-                        Active
-                      </span>
-                    )}
-                    <ChevronRight
-                      className={`w-4 h-4 ${
-                        active ? "text-red-400" : "text-neutral-600"
-                      }`}
-                    />
-                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 ${
+                      active ? "text-red-400" : "text-neutral-600"
+                    }`}
+                  />
                 </Link>
               );
             })}
