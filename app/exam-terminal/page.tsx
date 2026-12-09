@@ -21,39 +21,6 @@ interface ExamQuestion {
   correct: number;
 }
 
-const defaultQuestions: ExamQuestion[] = [
-  {
-    q: "Which celestial body is famously known as the 'Red Planet'?",
-    options: ["Venus", "Mars", "Jupiter", "Mercury"],
-    correct: 1,
-  },
-  {
-    q: "What is the official capital city of Pakistan?",
-    options: ["Karachi", "Lahore", "Islamabad", "Peshawar"],
-    correct: 2,
-  },
-  {
-    q: "Which vital organ pumps blood throughout the entire human body?",
-    options: ["Lungs", "Brain", "Liver", "Heart"],
-    correct: 3,
-  },
-  {
-    q: "In Visual and Fine Arts, which of the following is classified as a Primary Color?",
-    options: ["Green", "Blue", "Orange", "Purple"],
-    correct: 1,
-  },
-];
-
-function mapGradeToId(gradeLabel: string): string {
-  const numMatch = gradeLabel.match(/\d+/);
-  if (numMatch) {
-    const num = Math.min(Math.max(parseInt(numMatch[0], 10), 1), 10);
-    return `grade-${num}`;
-  }
-  if (gradeLabel.toLowerCase().includes("o level")) return "grade-10";
-  return "grade-1";
-}
-
 export default function OnlineExamPage() {
   const [step, setStep] = useState<
     "checking" | "locked" | "ready" | "test" | "submitting" | "submitted"
@@ -65,17 +32,18 @@ export default function OnlineExamPage() {
   const [schoolName, setSchoolName] = useState("Registered School");
   const [categoryName, setCategoryName] = useState("General Knowledge");
 
-  const [questions, setQuestions] = useState<ExamQuestion[]>(defaultQuestions);
-  const [initialTime, setInitialTime] = useState(15 * 60);
-  const [timeLeft, setTimeLeft] = useState(15 * 60);
+  const [questions, setQuestions] = useState<ExamQuestion[]>([]);
+  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(0); // 0 = No Time Limit
+  const [timeLeft, setTimeLeft] = useState<number>(0);
+  const [elapsedTime, setElapsedTime] = useState<number>(0);
   const [answers, setAnswers] = useState<{ [key: number]: number }>({});
   const [finalScore, setFinalScore] = useState(0);
   const [tabWarnings, setTabWarnings] = useState(0);
 
   const submittedRef = useRef(false);
   const answersRef = useRef<{ [key: number]: number }>({});
-  const questionsRef = useRef<ExamQuestion[]>(defaultQuestions);
-  const timeLeftRef = useRef(15 * 60);
+  const questionsRef = useRef<ExamQuestion[]>([]);
+  const elapsedRef = useRef<number>(0);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -84,10 +52,6 @@ export default function OnlineExamPage() {
   useEffect(() => {
     questionsRef.current = questions;
   }, [questions]);
-
-  useEffect(() => {
-    timeLeftRef.current = timeLeft;
-  }, [timeLeft]);
 
   useEffect(() => {
     const initTerminal = async () => {
@@ -119,40 +83,32 @@ export default function OnlineExamPage() {
         }
 
         const cleanRoll = String(parsed.rollNo).trim().toUpperCase();
-        let currentStatus = String(parsed.payment_status || "Pending");
-        let currentGrade = parsed.grade || "Grade 1";
-        let currentName = parsed.name || "Candidate";
-        let currentSchool = parsed.school || "Registered School";
-        let currentCategory = parsed.category || "General Knowledge";
 
-        // 3. Re-verify latest Fee Status from Supabase
-        try {
-          const stRes = await fetch("/api/admin/students", { cache: "no-store" });
-          if (stRes.ok) {
-            const stData = await stRes.json();
-            const list = Array.isArray(stData?.students) ? stData.students : [];
-            const liveMatch = list.find(
-              (s: any) =>
-                String(s.roll_no || s.rollNo || "").toUpperCase() === cleanRoll
-            );
-            if (liveMatch) {
-              currentStatus = liveMatch.payment_status || currentStatus;
-              currentGrade = liveMatch.grade || currentGrade;
-              currentName = liveMatch.full_name || liveMatch.name || currentName;
-              currentSchool =
-                liveMatch.school_name || liveMatch.school || currentSchool;
-              currentCategory = liveMatch.category || currentCategory;
-            }
-          }
-        } catch {}
+        // 3. Re-verify Fee Approval, Attempt Status & Fetch Secret Real Exam Paper
+        const verifyRes = await fetch("/api/exam-verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ rollNo: cleanRoll, includePaper: true }),
+        });
 
-        if (currentStatus.toLowerCase() !== "approved") {
+        const verifyData = await verifyRes.json().catch(() => ({}));
+        if (!verifyRes.ok || !verifyData?.allowed || !verifyData?.student) {
           setLockReason(
-            "Fee Approval Required: Your bank deposit slip is still Pending/Unapproved by the MINDMORY Secretariat."
+            verifyData?.message ||
+              "Access Denied: Your Roll Number is either unapproved or already completed."
           );
           setStep("locked");
           return;
         }
+
+        const liveStudent = verifyData.student;
+        const currentGrade = liveStudent.grade || parsed.grade || "Grade 1";
+        const currentName = liveStudent.full_name || liveStudent.name || parsed.name || "Candidate";
+        const currentSchool =
+          liveStudent.school_name || liveStudent.school || parsed.school || "Registered School";
+        const currentCategory =
+          liveStudent.category || parsed.category || "General Knowledge";
 
         setRollNo(cleanRoll);
         setStudentName(currentName);
@@ -160,55 +116,57 @@ export default function OnlineExamPage() {
         setSchoolName(currentSchool);
         setCategoryName(currentCategory);
 
-        // 4. Load Admin's Global Custom Exam Time from Supabase
-        let examMinutes = 15;
+        // 4. Verify Admin's Secret Real Exam Paper exists for this grade
+        const secretPaper = verifyData.paper;
+        if (
+          !secretPaper ||
+          !Array.isArray(secretPaper.questions) ||
+          secretPaper.questions.length === 0
+        ) {
+          setLockReason(
+            `Official Exam Paper for ${currentGrade} has not been published by the Admin yet. Please check back later.`
+          );
+          setStep("locked");
+          return;
+        }
+
+        const mapped: ExamQuestion[] = secretPaper.questions.map((item: any) => {
+          const letter = String(item.correct || "a").toLowerCase();
+          const idx = ["a", "b", "c", "d"].indexOf(letter);
+          return {
+            q: item.q,
+            options: Array.isArray(item.options)
+              ? item.options.map((o: string) =>
+                  String(o).replace(/^[\(\[]?[a-dA-D][\)\.\:\]]\s*/, "").trim()
+                )
+              : [],
+            correct: idx >= 0 ? idx : 0,
+          };
+        });
+
+        setQuestions(mapped);
+        questionsRef.current = mapped;
+
+        // 5. Load Admin's Custom Exam Time from Supabase (0 = No Time Limit)
+        let mins = 0;
         try {
           const settingsRes = await fetch("/api/settings", { cache: "no-store" });
           if (settingsRes.ok) {
             const settingsData = await settingsRes.json();
             if (
-              settingsData?.examDurationMinutes &&
-              Number(settingsData.examDurationMinutes) > 0
+              settingsData?.examDurationMinutes !== undefined &&
+              settingsData?.examDurationMinutes !== null &&
+              !Number.isNaN(Number(settingsData.examDurationMinutes))
             ) {
-              examMinutes = Number(settingsData.examDurationMinutes);
+              mins = Math.max(0, Number(settingsData.examDurationMinutes));
             }
           }
         } catch {}
-        const totalSecs = examMinutes * 60;
-        setInitialTime(totalSecs);
-        setTimeLeft(totalSecs);
-        timeLeftRef.current = totalSecs;
 
-        // 5. Load Admin-edited Custom Paper for this grade from Supabase
-        const gradeId = mapGradeToId(currentGrade);
-        try {
-          const paperRes = await fetch("/api/settings?key=custom_papers", {
-            cache: "no-store",
-          });
-          const paperData = await paperRes.json();
-          const custom = paperData?.value?.[gradeId];
-          if (
-            custom &&
-            Array.isArray(custom.questions) &&
-            custom.questions.length > 0
-          ) {
-            const mapped: ExamQuestion[] = custom.questions.map((item: any) => {
-              const letter = String(item.correct || "a").toLowerCase();
-              const idx = ["a", "b", "c", "d"].indexOf(letter);
-              return {
-                q: item.q,
-                options: Array.isArray(item.options)
-                  ? item.options.map((o: string) =>
-                      o.replace(/^[\(\[]?[a-dA-D][\)\.\:\]]\s*/, "").trim()
-                    )
-                  : [],
-                correct: idx >= 0 ? idx : 0,
-              };
-            });
-            setQuestions(mapped);
-            questionsRef.current = mapped;
-          }
-        } catch {}
+        setExamDurationMinutes(mins);
+        setTimeLeft(mins * 60);
+        setElapsedTime(0);
+        elapsedRef.current = 0;
 
         setStep("ready");
       } catch {
@@ -232,26 +190,28 @@ export default function OnlineExamPage() {
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, [step]);
 
-  // Timer Countdown
+  // Timer: Untimed (elapsed count) OR Custom Countdown
   useEffect(() => {
     if (step !== "test") return;
     const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          timeLeftRef.current = 0;
-          if (!submittedRef.current) {
-            handleAutoSubmit();
+      elapsedRef.current += 1;
+      setElapsedTime(elapsedRef.current);
+
+      if (examDurationMinutes > 0) {
+        setTimeLeft((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            if (!submittedRef.current) {
+              handleAutoSubmit();
+            }
+            return 0;
           }
-          return 0;
-        }
-        const next = prev - 1;
-        timeLeftRef.current = next;
-        return next;
-      });
+          return prev - 1;
+        });
+      }
     }, 1000);
     return () => clearInterval(interval);
-  }, [step]);
+  }, [step, examDurationMinutes]);
 
   const formatTimer = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -278,7 +238,7 @@ export default function OnlineExamPage() {
     setStep("submitting");
 
     const currentQuestions = questionsRef.current;
-    const timeSpentSeconds = Math.max(initialTime - timeLeftRef.current, 0);
+    const timeSpentSeconds = elapsedRef.current;
     const timeSpentFormatted = `${Math.floor(timeSpentSeconds / 60)}m ${
       timeSpentSeconds % 60
     }s`;
@@ -287,7 +247,7 @@ export default function OnlineExamPage() {
       (calculatedScore / Math.max(total, 1)) * 100
     );
 
-    // 1. Save result to Supabase (/api/results) for cross-device sync
+    // 1. Save result to Supabase (/api/results)
     try {
       await fetch("/api/results", {
         method: "POST",
@@ -324,31 +284,6 @@ export default function OnlineExamPage() {
           }),
         });
       }
-    } catch {}
-
-    // 3. Local backup cache
-    try {
-      const existing = JSON.parse(
-        localStorage.getItem("mindmory_exam_results") || "[]"
-      );
-      const updated = [
-        ...(Array.isArray(existing) ? existing : []).filter(
-          (r: any) => String(r.rollNo).toUpperCase() !== rollNo.toUpperCase()
-        ),
-        {
-          rollNo: rollNo.toUpperCase(),
-          name: studentName,
-          grade: selectedGrade,
-          school: schoolName,
-          category: categoryName,
-          score: calculatedScore,
-          total,
-          scoreText: `${calculatedScore}/${total}`,
-          percentage,
-          submittedAt: new Date().toISOString(),
-        },
-      ];
-      localStorage.setItem("mindmory_exam_results", JSON.stringify(updated));
     } catch {}
 
     setFinalScore(calculatedScore);
@@ -393,7 +328,7 @@ export default function OnlineExamPage() {
           <div className="bg-neutral-950 p-12 rounded-3xl border border-neutral-800 text-center space-y-4">
             <Loader2 className="w-8 h-8 text-red-500 animate-spin mx-auto" />
             <p className="text-xs text-neutral-400">
-              Verifying User Session, Fee Approval &amp; Exam Paper...
+              Verifying User Session, Fee Approval &amp; Secret Exam Paper...
             </p>
           </div>
         )}
@@ -430,7 +365,7 @@ export default function OnlineExamPage() {
                 Verified Candidate Ready
               </h2>
               <p className="text-xs text-neutral-400">
-                Your enrollment and fee clearance are confirmed. Click below when you are ready to start the timer.
+                Your enrollment and fee clearance are confirmed. Click below when you are ready to begin.
               </p>
             </div>
 
@@ -452,7 +387,10 @@ export default function OnlineExamPage() {
               <div className="flex justify-between">
                 <span className="text-neutral-500">Total MCQs / Time:</span>
                 <span className="font-mono font-bold text-green-400">
-                  {questions.length} MCQs • {Math.round(initialTime / 60)} Mins
+                  {questions.length} MCQs •{" "}
+                  {examDurationMinutes === 0
+                    ? "No Time Limit"
+                    : `${examDurationMinutes} Mins`}
                 </span>
               </div>
             </div>
@@ -492,10 +430,17 @@ export default function OnlineExamPage() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 bg-red-950 border border-red-700 px-3.5 py-1.5 rounded-xl text-red-400 font-mono text-sm font-bold shadow-inner">
-                <Clock className="w-4 h-4 animate-pulse" />
-                <span>{formatTimer(timeLeft)}</span>
-              </div>
+              {examDurationMinutes > 0 ? (
+                <div className="flex items-center gap-2 bg-red-950 border border-red-700 px-3.5 py-1.5 rounded-xl text-red-400 font-mono text-sm font-bold shadow-inner">
+                  <Clock className="w-4 h-4 animate-pulse" />
+                  <span>{formatTimer(timeLeft)}</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 bg-green-950/70 border border-green-700 px-3.5 py-1.5 rounded-xl text-green-300 font-mono text-xs font-bold">
+                  <Clock className="w-4 h-4" />
+                  <span>No Time Limit • {formatTimer(elapsedTime)}</span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-6">

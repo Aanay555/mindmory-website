@@ -34,14 +34,6 @@ import {
   Clock,
 } from "lucide-react";
 
-const baseStudentNames = [
-  "Muhammad Rayyan", "Ayesha Fatima", "Zaid Ahmed", "Fatima Zahra", "Hamza Ali",
-  "Anaya Khan", "Bilal Tariq", "Hania Amir", "Usman Ghani", "Meerab Shah",
-  "Syed Daniyal", "Eshal Imran", "Mustafa Kamal", "Dua Malik", "Ayaan Siddiqui",
-  "Zainab Bibi", "Hashir Mehmood", "Sarah Naveed", "Saad Rizvi", "Alishba Noor",
-  "Umer Farooq", "Bareera Junaid", "Farhan Akhtar", "Kinza Hashmi", "Taha Qureshi",
-];
-
 const schoolList = [
   "The City School (PAF Chapter)", "Beaconhouse School System", "Army Public School (APS)",
   "Karachi Grammar School", "Lahore Grammar School", "Habib Public School",
@@ -232,12 +224,17 @@ export default function AdminPortalPage() {
     payment_status: "Pending",
   });
 
+  // Paper Uploader: Separate Secret Real Exam vs Public Model Paper
+  const [paperTarget, setPaperTarget] = useState<"real_exam_papers" | "custom_papers">(
+    "real_exam_papers"
+  );
   const [selectedUploadGrade, setSelectedUploadGrade] = useState("grade-1");
   const [uploadSubject, setUploadSubject] = useState("General Knowledge");
   const [uploadDuration, setUploadDuration] = useState("No Time Limit");
   const [uploadMode, setUploadMode] = useState<"replace" | "append">("replace");
   const [rawMcqText, setRawMcqText] = useState("");
   const [parsedPreview, setParsedPreview] = useState<ParsedMCQ[]>([]);
+  const [realPapersMap, setRealPapersMap] = useState<Record<string, any>>({});
   const [customPapersMap, setCustomPapersMap] = useState<Record<string, any>>({});
   const [paperUploadSuccess, setPaperUploadSuccess] = useState("");
 
@@ -307,6 +304,16 @@ export default function AdminPortalPage() {
         const data = await pRes.json();
         if (data?.value && typeof data.value === "object") {
           setCustomPapersMap(data.value);
+        }
+      }
+    } catch {}
+
+    try {
+      const rpRes = await fetch("/api/settings?key=real_exam_papers", { cache: "no-store" });
+      if (rpRes.ok) {
+        const data = await rpRes.json();
+        if (data?.value && typeof data.value === "object") {
+          setRealPapersMap(data.value);
         }
       }
     } catch {}
@@ -655,9 +662,12 @@ Ans: b`;
   };
 
   const handleLoadSavedPaperToEditor = () => {
-    const existing = customPapersMap[selectedUploadGrade];
+    const activeMap = paperTarget === "real_exam_papers" ? realPapersMap : customPapersMap;
+    const existing = activeMap[selectedUploadGrade];
     if (!existing || !Array.isArray(existing.questions) || existing.questions.length === 0) {
-      alert("No custom published paper found for this grade yet. Paste your MCQs below to publish.");
+      const label =
+        paperTarget === "real_exam_papers" ? "Secret Real Exam Paper" : "Public Model Paper";
+      alert(`No ${label} found for this grade yet. Paste your MCQs below to publish.`);
       return;
     }
 
@@ -698,9 +708,10 @@ Ans: b`;
     }
 
     const gradeObj = GRADE_OPTIONS.find((g) => g.id === selectedUploadGrade) || GRADE_OPTIONS[0];
+    const currentMap = paperTarget === "real_exam_papers" ? realPapersMap : customPapersMap;
     const existingQuestions: ParsedMCQ[] =
-      uploadMode === "append" && customPapersMap[selectedUploadGrade]?.questions
-        ? customPapersMap[selectedUploadGrade].questions
+      uploadMode === "append" && currentMap[selectedUploadGrade]?.questions
+        ? currentMap[selectedUploadGrade].questions
         : [];
 
     const combined = [...existingQuestions, ...parsed].map((item, idx) => ({
@@ -709,7 +720,7 @@ Ans: b`;
     }));
 
     const updatedPapers = {
-      ...customPapersMap,
+      ...currentMap,
       [selectedUploadGrade]: {
         gradeId: selectedUploadGrade,
         gradeTitle: gradeObj.label,
@@ -725,7 +736,7 @@ Ans: b`;
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: "custom_papers", value: updatedPapers }),
+        body: JSON.stringify({ key: paperTarget, value: updatedPapers }),
       });
 
       if (res.status === 401) {
@@ -740,35 +751,57 @@ Ans: b`;
         return;
       }
 
-      setCustomPapersMap(updatedPapers);
-      setPaperUploadSuccess(
-        `Published ${combined.length} MCQs for ${gradeObj.label} (${uploadSubject}) to Cloud! Live across all browsers & devices.`
-      );
+      if (paperTarget === "real_exam_papers") {
+        setRealPapersMap(updatedPapers);
+        setPaperUploadSuccess(
+          `Saved ${combined.length} SECRET Real Exam MCQs for ${gradeObj.label} (${uploadSubject}). Hidden from Model Papers & Public — only visible inside Exam Terminal to approved students!`
+        );
+      } else {
+        setCustomPapersMap(updatedPapers);
+        setPaperUploadSuccess(
+          `Published ${combined.length} Public Model Paper MCQs for ${gradeObj.label} (${uploadSubject}) on /paper-pattern!`
+        );
+      }
+
       setRawMcqText("");
       setParsedPreview([]);
-      setTimeout(() => setPaperUploadSuccess(""), 5000);
+      setTimeout(() => setPaperUploadSuccess(""), 6000);
     } catch {
       alert("Network error while publishing paper to cloud.");
     }
   };
 
-  const handleResetGradePaper = async (gradeId: string) => {
-    if (!confirm("Reset this grade back to the default 30 sample MCQs?")) return;
-    const copy = { ...customPapersMap };
+  const handleResetGradePaper = async (
+    gradeId: string,
+    targetKey: "real_exam_papers" | "custom_papers"
+  ) => {
+    const label =
+      targetKey === "real_exam_papers"
+        ? "delete the Secret Real Exam Paper for this grade"
+        : "reset this grade's Public Model Paper back to the 30 default sample MCQs";
+
+    if (!confirm(`Are you sure you want to ${label}?`)) return;
+
+    const sourceMap = targetKey === "real_exam_papers" ? realPapersMap : customPapersMap;
+    const copy = { ...sourceMap };
     delete copy[gradeId];
 
     try {
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: "custom_papers", value: copy }),
+        body: JSON.stringify({ key: targetKey, value: copy }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         alert(`Reset failed: ${err.error || "Database error"}`);
         return;
       }
-      setCustomPapersMap(copy);
+      if (targetKey === "real_exam_papers") {
+        setRealPapersMap(copy);
+      } else {
+        setCustomPapersMap(copy);
+      }
     } catch {
       alert("Network error while resetting paper.");
     }
@@ -999,7 +1032,7 @@ Ans: b`;
             <p className="text-xs text-neutral-400">
               {showForgotPin
                 ? "Answer your Secretariat Recovery Question to set a new cloud-synced Admin PIN."
-                : "Enter Secretariat Security PIN to access candidate records, master results, bulk MCQ uploader, and settings."}
+                : "Enter Secretariat Security PIN to access candidate records, master results, secret exam papers, and settings."}
             </p>
           </div>
 
@@ -1243,7 +1276,7 @@ Ans: b`;
             }`}
           >
             <FileUp className="w-4 h-4 text-amber-400" />
-            <span>Bulk Paper &amp; MCQ Editor</span>
+            <span>Secret Exam &amp; Model Papers</span>
           </button>
 
           <button
@@ -1304,10 +1337,11 @@ Ans: b`;
                   className="bg-black border border-neutral-800 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 >
                   <option value="all">All Disciplines</option>
-                  <option value="General Knowledge">General Knowledge</option>
-                  <option value="Art & Creative Expression">Art &amp; Creative Expression</option>
-                  <option value="Science & Discovery">Science &amp; Discovery</option>
-                  <option value="Mathematics Olympiad">Mathematics Olympiad</option>
+                  {categoriesList.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
 
                 <select
@@ -1625,17 +1659,17 @@ Ans: b`;
           </div>
         )}
 
-        {/* TAB 3: BULK REAL-PAPER & MCQ EDITOR */}
+        {/* TAB 3: SECRET REAL EXAM & MODEL PAPER EDITOR */}
         {activeTab === "paper-uploader" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-left">
             <div className="lg:col-span-8 bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-900 pb-4">
                 <div>
                   <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
-                    CLOUD-SYNCED CONTENT MANAGER
+                    SEPARATE SECRET &amp; PRACTICE PAPER VAULT
                   </span>
                   <h2 className="text-xl font-black text-white mt-0.5">
-                    Upload &amp; Edit Grade Model Papers
+                    Upload &amp; Edit Grade Papers
                   </h2>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1656,6 +1690,65 @@ Ans: b`;
                     <span>Format Example</span>
                   </button>
                 </div>
+              </div>
+
+              {/* SECRET REAL EXAM vs PUBLIC MODEL PAPER SWITCHER */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaperTarget("real_exam_papers");
+                    setParsedPreview([]);
+                    setPaperUploadSuccess("");
+                  }}
+                  className={`p-4 rounded-2xl border text-left transition cursor-pointer flex items-start gap-3 ${
+                    paperTarget === "real_exam_papers"
+                      ? "bg-red-950/60 border-red-500 shadow-[0_0_20px_rgba(220,38,38,0.25)]"
+                      : "bg-black border-neutral-850 hover:border-neutral-700"
+                  }`}
+                >
+                  <Lock
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      paperTarget === "real_exam_papers" ? "text-red-400" : "text-neutral-500"
+                    }`}
+                  />
+                  <div>
+                    <span className="text-xs font-black text-white block">
+                      Secret Real Exam Paper (Admin Only)
+                    </span>
+                    <span className="text-[11px] text-neutral-400 block mt-0.5">
+                      Hidden from Model Papers &amp; public. Unlocks ONLY inside Exam Terminal for fee-approved students.
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaperTarget("custom_papers");
+                    setParsedPreview([]);
+                    setPaperUploadSuccess("");
+                  }}
+                  className={`p-4 rounded-2xl border text-left transition cursor-pointer flex items-start gap-3 ${
+                    paperTarget === "custom_papers"
+                      ? "bg-amber-950/50 border-amber-500 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
+                      : "bg-black border-neutral-850 hover:border-neutral-700"
+                  }`}
+                >
+                  <BookOpen
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      paperTarget === "custom_papers" ? "text-amber-400" : "text-neutral-500"
+                    }`}
+                  />
+                  <div>
+                    <span className="text-xs font-black text-white block">
+                      Public Model / Practice Paper
+                    </span>
+                    <span className="text-[11px] text-neutral-400 block mt-0.5">
+                      Shown on /paper-pattern for student practice. Never used as the secret real exam.
+                    </span>
+                  </div>
+                </button>
               </div>
 
               {paperUploadSuccess && (
@@ -1737,7 +1830,17 @@ Ans: b`;
 
               <div>
                 <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                  Paste or Edit Questions with Options &amp; Answer Key (English Only)
+                  Paste or Edit{" "}
+                  <span
+                    className={
+                      paperTarget === "real_exam_papers" ? "text-red-400" : "text-amber-400"
+                    }
+                  >
+                    {paperTarget === "real_exam_papers"
+                      ? "SECRET REAL EXAM"
+                      : "PUBLIC MODEL PAPER"}
+                  </span>{" "}
+                  Questions (English Only)
                 </label>
                 <textarea
                   rows={12}
@@ -1760,10 +1863,18 @@ Ans: b`;
                 <button
                   type="button"
                   onClick={handlePublishPaper}
-                  className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-lg shadow-red-600/30 cursor-pointer flex items-center gap-2"
+                  className={`px-6 py-3 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-lg cursor-pointer flex items-center gap-2 ${
+                    paperTarget === "real_exam_papers"
+                      ? "bg-red-600 hover:bg-red-700 shadow-red-600/30"
+                      : "bg-amber-600 hover:bg-amber-700 shadow-amber-600/30"
+                  }`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Publish Paper to Cloud</span>
+                  <span>
+                    {paperTarget === "real_exam_papers"
+                      ? "Save to Secret Exam Vault"
+                      : "Publish to Public Model Papers"}
+                  </span>
                 </button>
               </div>
 
@@ -1796,39 +1907,54 @@ Ans: b`;
 
             <div className="lg:col-span-4 bg-neutral-950 border border-neutral-850 rounded-3xl p-6 space-y-4 shadow-2xl h-fit">
               <h3 className="text-base font-black text-white border-b border-neutral-900 pb-3">
-                Grade-Wise Active Question Banks
+                Grade-Wise Vault Status
               </h3>
               <p className="text-xs text-neutral-400">
-                When you publish or edit MCQs for a grade, it saves to Supabase and updates immediately on every browser and device.
+                Secret Real Exam Papers are locked for Admin &amp; Exam Terminal only. Model Papers remain separate for student practice.
               </p>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {GRADE_OPTIONS.map((g) => {
-                  const custom = customPapersMap[g.id];
+                  const secret = realPapersMap[g.id];
+                  const model = customPapersMap[g.id];
                   return (
                     <div
                       key={g.id}
-                      className="bg-black border border-neutral-850 rounded-xl p-3 flex items-center justify-between text-xs"
+                      className="bg-black border border-neutral-850 rounded-xl p-3 space-y-1.5 text-xs"
                     >
-                      <div>
-                        <span className="font-bold text-white block">{g.label}</span>
-                        <span className="text-[11px] text-neutral-400">
-                          {custom
-                            ? `${custom.questions.length} Custom MCQs Published`
-                            : "30 Default Sample MCQs"}
+                      <span className="font-bold text-white block">{g.label}</span>
+
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className={secret ? "text-red-400 font-semibold" : "text-neutral-500"}>
+                          Secret Exam:{" "}
+                          {secret ? `${secret.questions.length} MCQs` : "Not Uploaded"}
                         </span>
+                        {secret && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetGradePaper(g.id, "real_exam_papers")}
+                            className="text-[10px] font-bold text-red-400 hover:text-red-300 underline cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
-                      {custom ? (
-                        <button
-                          type="button"
-                          onClick={() => handleResetGradePaper(g.id)}
-                          className="text-[10px] font-bold text-red-400 hover:text-red-300 underline cursor-pointer"
-                        >
-                          Reset
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-mono text-neutral-500">Default</span>
-                      )}
+
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className={model ? "text-amber-400 font-semibold" : "text-neutral-500"}>
+                          Model Paper:{" "}
+                          {model ? `${model.questions.length} Custom MCQs` : "30 Default"}
+                        </span>
+                        {model && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetGradePaper(g.id, "custom_papers")}
+                            className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -2292,10 +2418,11 @@ Ans: b`;
                     onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-red-600"
                   >
-                    <option value="General Knowledge">General Knowledge</option>
-                    <option value="Art & Creative Expression">Art &amp; Creative Expression</option>
-                    <option value="Science & Discovery">Science &amp; Discovery</option>
-                    <option value="Mathematics Olympiad">Mathematics Olympiad</option>
+                    {categoriesList.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

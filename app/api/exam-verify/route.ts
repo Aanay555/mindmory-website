@@ -14,9 +14,19 @@ const noCacheHeaders = {
   Expires: "0",
 };
 
+function mapGradeToId(gradeLabel: string): string {
+  const numMatch = String(gradeLabel || "").match(/\d+/);
+  if (numMatch) {
+    const num = Math.min(Math.max(parseInt(numMatch[0], 10), 1), 10);
+    return `grade-${num}`;
+  }
+  if (String(gradeLabel || "").toLowerCase().includes("o level")) return "grade-10";
+  return "grade-1";
+}
+
 export async function POST(req: Request) {
   try {
-    const { rollNo } = await req.json();
+    const { rollNo, includePaper } = await req.json();
 
     if (!rollNo || !String(rollNo).trim()) {
       return NextResponse.json({ error: "Roll number is required" }, { status: 400 });
@@ -77,7 +87,24 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ allowed: true, student }, { headers: noCacheHeaders });
+    let secretGradePaper = null;
+    if (includePaper === true) {
+      const gradeId = mapGradeToId(student.grade || "Grade 1");
+      const { data: paperRow } = await supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", "real_exam_papers")
+        .maybeSingle();
+
+      if (paperRow?.value && typeof paperRow.value === "object") {
+        secretGradePaper = (paperRow.value as Record<string, any>)[gradeId] || null;
+      }
+    }
+
+    return NextResponse.json(
+      { allowed: true, student, paper: secretGradePaper },
+      { headers: noCacheHeaders }
+    );
   } catch {
     return NextResponse.json({ error: "Failed to verify access" }, { status: 500 });
   }

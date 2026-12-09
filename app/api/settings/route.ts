@@ -20,7 +20,7 @@ const defaultSettings = {
   examDate: "15 January 2027",
   resultsDate: "25 January 2027",
   fee: 1100,
-  examDurationMinutes: 15,
+  examDurationMinutes: 0, // 0 = No Time Limit
   whatsapp: "923333400000",
   bankTitle: "MINDMORY MEGA EVENTS",
   bankName: "Meezan Bank Ltd",
@@ -54,6 +54,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const key = searchParams.get("key");
+
     if (searchParams.get("check_session") === "1") {
       const cookieStore = await cookies();
       const session = cookieStore.get("mindmory_admin_session");
@@ -62,11 +63,29 @@ export async function GET(req: Request) {
         { headers: noCacheHeaders }
       );
     }
+
     const supabase = getSupabase();
 
     if (key) {
       if (key === "main_settings") {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: noCacheHeaders });
+      }
+
+      // Secret Real Exam Papers are strictly Admin-only via /api/settings
+      if (key === "real_exam_papers") {
+        const cookieStore = await cookies();
+        const newSession = cookieStore.get("mindmory_admin_session")?.value;
+        const legacySession = cookieStore.get("admin_session")?.value;
+        const isAdmin =
+          newSession === "authenticated_super_admin" ||
+          legacySession === "authenticated";
+
+        if (!isAdmin) {
+          return NextResponse.json(
+            { error: "Forbidden: Admin access required" },
+            { status: 403, headers: noCacheHeaders }
+          );
+        }
       }
 
       const { data, error } = await supabase
@@ -98,7 +117,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const supabase = getSupabase();
 
-    // 0. Admin Logout (Clear cookies immediately)
+    // 0. Admin Logout
     if (body.action === "logout") {
       const res = NextResponse.json({ success: true });
       res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });
@@ -122,7 +141,6 @@ export async function POST(req: Request) {
         );
       }
 
-      // Initialize record in DB if first time
       if (!hasRecord) {
         await supabase.from("site_settings").upsert(
           {
@@ -206,7 +224,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Save custom_papers, disciplines, custom_downloads
+    // 3. Save real_exam_papers, custom_papers, disciplines, custom_downloads
     if (body.key && body.key !== "main_settings") {
       const { error } = await supabase
         .from("site_settings")
@@ -233,17 +251,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // 5. Save General Settings + Custom Exam Duration + PIN + Recovery
+    // 5. Save General Settings + Custom Exam Duration (0 = No Time Limit, or any custom minutes) + PIN
     if (body.action === "save_settings") {
-      const durationVal = Number(body.examDurationMinutes);
+      let nextDuration = current.examDurationMinutes;
+      if (
+        body.examDurationMinutes !== undefined &&
+        body.examDurationMinutes !== null &&
+        body.examDurationMinutes !== ""
+      ) {
+        const parsedDur = Number(body.examDurationMinutes);
+        if (!Number.isNaN(parsedDur) && parsedDur >= 0) {
+          nextDuration = Math.floor(parsedDur);
+        }
+      }
+
       const updated = {
         ...current,
         deadline: body.deadline ?? current.deadline,
         examDate: body.examDate ?? current.examDate,
         resultsDate: body.resultsDate ?? current.resultsDate,
         fee: Number(body.fee) || current.fee,
-        examDurationMinutes:
-          durationVal >= 1 && durationVal <= 300 ? durationVal : current.examDurationMinutes,
+        examDurationMinutes: nextDuration,
         whatsapp: body.whatsapp ?? current.whatsapp,
         bankTitle: body.bankTitle ?? current.bankTitle,
         bankName: body.bankName ?? current.bankName,
