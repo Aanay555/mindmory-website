@@ -187,6 +187,7 @@ function parseBulkMCQs(rawText: string, defaultPart: string): ParsedMCQ[] {
 
 export default function AdminPortalPage() {
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [checkingAdmin, setCheckingAdmin] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
@@ -222,6 +223,7 @@ export default function AdminPortalPage() {
     phone: "",
     city: "",
     payment_status: "Pending",
+    newPassword: "",
   });
 
   // Paper Uploader: Separate Secret Real Exam vs Public Model Paper
@@ -320,15 +322,23 @@ export default function AdminPortalPage() {
   };
 
   useEffect(() => {
-    fetch("/api/settings?check_session=1", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.authenticated) setIsUnlocked(true);
-      })
-      .catch(() => {});
+    const verifySession = () => {
+      fetch("/api/settings?check_session=1", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          setIsUnlocked(Boolean(data?.authenticated));
+          window.dispatchEvent(new Event("mindmory-auth-change"));
+        })
+        .catch(() => {})
+        .finally(() => setCheckingAdmin(false));
+    };
 
+    verifySession();
+    window.addEventListener("pageshow", verifySession);
     loadCloudData();
     loadMergedStudents();
+
+    return () => window.removeEventListener("pageshow", verifySession);
   }, []);
 
   const loadMergedStudents = async () => {
@@ -429,6 +439,7 @@ export default function AdminPortalPage() {
     setIsUnlocked(false);
     setPinInput("");
     setPinError("");
+    window.dispatchEvent(new Event("mindmory-auth-change"));
     if (redirectHome) {
       window.location.href = "/";
     }
@@ -457,6 +468,7 @@ export default function AdminPortalPage() {
       if (res.status === 401) {
         alert("Admin session expired. Please unlock with PIN again.");
         setIsUnlocked(false);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         return;
       }
 
@@ -489,12 +501,19 @@ export default function AdminPortalPage() {
       phone: student.phone || "",
       city: student.city || "Karachi",
       payment_status: student.payment_status || "Pending",
+      newPassword: "",
     });
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCandidate) return;
+
+    const trimmedNewPassword = editFormData.newPassword.trim();
+    if (trimmedNewPassword.length > 0 && trimmedNewPassword.length < 6) {
+      alert("New password must be at least 6 characters.");
+      return;
+    }
 
     const cleanUpdate = {
       name: editFormData.name.trim(),
@@ -511,12 +530,17 @@ export default function AdminPortalPage() {
       const res = await fetch("/api/admin/students", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rollNo: editingCandidate.rollNo, ...cleanUpdate }),
+        body: JSON.stringify({
+          rollNo: editingCandidate.rollNo,
+          ...cleanUpdate,
+          ...(trimmedNewPassword.length >= 6 ? { newPassword: trimmedNewPassword } : {}),
+        }),
       });
 
       if (res.status === 401) {
         alert("Session expired. Please unlock Admin again.");
         setIsUnlocked(false);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         return;
       }
 
@@ -545,6 +569,7 @@ export default function AdminPortalPage() {
       if (res.status === 401) {
         alert("Session expired. Please unlock Admin again.");
         setIsUnlocked(false);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         return;
       }
       if (!res.ok) {
@@ -742,6 +767,7 @@ Ans: b`;
       if (res.status === 401) {
         alert("Admin session expired. Please re-unlock with your PIN.");
         setIsUnlocked(false);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         return;
       }
 
@@ -896,6 +922,7 @@ Ans: b`;
       if (res.status === 401) {
         alert("Session expired. Please re-unlock Admin with your current PIN.");
         setIsUnlocked(false);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         return;
       }
       if (!res.ok) {
@@ -928,6 +955,7 @@ Ans: b`;
       } else {
         setIsUnlocked(true);
         setPinInput("");
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         loadCloudData();
         loadMergedStudents();
       }
@@ -966,6 +994,7 @@ Ans: b`;
         setNewResetPin("");
         setRecoveryMessage("");
         setIsUnlocked(true);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
         loadCloudData();
         loadMergedStudents();
       }, 900);
@@ -1017,6 +1046,14 @@ Ans: b`;
       s.grade?.toLowerCase().includes(rq);
     return matchesStatus && matchesSearch;
   });
+
+  if (checkingAdmin) {
+    return (
+      <div className="min-h-screen bg-black text-neutral-300 flex items-center justify-center text-xs font-mono">
+        Verifying Admin Session...
+      </div>
+    );
+  }
 
   if (!isUnlocked) {
     return (
@@ -2452,6 +2489,21 @@ Ans: b`;
                     <option value="Rejected">Rejected</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-neutral-400 font-bold mb-1">
+                  Reset User Password (Optional — Min 6 chars)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Leave blank to keep existing password"
+                  value={editFormData.newPassword}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, newPassword: e.target.value })
+                  }
+                  className="w-full bg-black border border-neutral-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-red-600 font-mono"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

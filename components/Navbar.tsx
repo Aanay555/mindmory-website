@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Menu,
   X,
@@ -17,6 +17,9 @@ import {
   Laptop,
   Trophy,
   ChevronRight,
+  LogOut,
+  ShieldCheck,
+  User,
 } from "lucide-react";
 
 const MAIN_PAGES = [
@@ -29,6 +32,16 @@ const MAIN_PAGES = [
   { href: "/about", label: "About Us", icon: Info },
   { href: "/contact", label: "Contact", icon: Phone },
 ];
+
+interface PortalUser {
+  fullName?: string;
+  name?: string;
+  full_name?: string;
+  username?: string;
+  email?: string;
+  schoolName?: string;
+  school?: string;
+}
 
 export function NavbarBrandLogo({ onClick }: { onClick?: () => void }) {
   return (
@@ -108,11 +121,92 @@ export function NavbarBrandLogo({ onClick }: { onClick?: () => void }) {
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [portalUser, setPortalUser] = useState<PortalUser | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const pathname = usePathname() || "/";
+  const router = useRouter();
+
+  const syncSessions = useCallback(async () => {
+    try {
+      const [adminRes, authRes] = await Promise.all([
+        fetch("/api/settings?check_session=1", { cache: "no-store" }),
+        fetch("/api/auth", { cache: "no-store" }),
+      ]);
+
+      const adminData = adminRes.ok ? await adminRes.json().catch(() => ({})) : {};
+      const authData = authRes.ok ? await authRes.json().catch(() => ({})) : {};
+
+      const adminActive = Boolean(adminData?.authenticated);
+      const userObj: PortalUser | null = authData?.user || null;
+
+      if (adminActive) {
+        setIsAdmin(true);
+        setPortalUser(null);
+      } else {
+        setIsAdmin(false);
+        setPortalUser(userObj);
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     setMobileOpen(false);
-  }, [pathname]);
+    syncSessions();
+  }, [pathname, syncSessions]);
+
+  useEffect(() => {
+    const handleAuthRefresh = () => syncSessions();
+    window.addEventListener("focus", handleAuthRefresh);
+    window.addEventListener("pageshow", handleAuthRefresh);
+    window.addEventListener("mindmory-auth-change", handleAuthRefresh);
+    return () => {
+      window.removeEventListener("focus", handleAuthRefresh);
+      window.removeEventListener("pageshow", handleAuthRefresh);
+      window.removeEventListener("mindmory-auth-change", handleAuthRefresh);
+    };
+  }, [syncSessions]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      if (isAdmin) {
+        await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "logout" }),
+        });
+        document.cookie = "admin_session=; path=/; max-age=0";
+        setIsAdmin(false);
+      }
+
+      if (portalUser) {
+        await fetch("/api/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "logout" }),
+        });
+        localStorage.removeItem("mindmory_current_student");
+        setPortalUser(null);
+      }
+
+      window.dispatchEvent(new Event("mindmory-auth-change"));
+      setMobileOpen(false);
+      router.push("/");
+      router.refresh();
+    } catch {
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const displayUserName =
+    portalUser?.fullName ||
+    portalUser?.name ||
+    portalUser?.full_name ||
+    portalUser?.username ||
+    (portalUser?.email ? portalUser.email.split("@")[0] : "") ||
+    "User";
 
   const isLinkActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -145,28 +239,71 @@ export default function Navbar() {
             );
           })}
 
-          <Link
-            href="/student-login"
-            className={`px-3 py-1.5 rounded-lg border transition flex items-center gap-1.5 ml-1 ${
-              isLinkActive("/student-login")
-                ? "bg-amber-400 text-black border-amber-300"
-                : "bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-100 hover:text-white"
-            }`}
-          >
-            <Laptop className="w-3.5 h-3.5 text-red-500" />
-            <span>User Login</span>
-          </Link>
+          {isAdmin ? (
+            <div className="flex items-center gap-1.5 ml-1">
+              <Link
+                href="/admin"
+                className="px-3 py-1.5 rounded-lg border bg-red-950/70 border-red-700 text-red-300 hover:text-white transition flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
+                <span>Admin</span>
+              </Link>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-lg border bg-neutral-900 hover:bg-red-950 border-neutral-700 hover:border-red-600 text-neutral-200 hover:text-red-300 transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-400" />
+                <span>Logout</span>
+              </button>
+            </div>
+          ) : portalUser ? (
+            <div className="flex items-center gap-1.5 ml-1">
+              <Link
+                href="/student-login"
+                className="px-3 py-1.5 rounded-lg border bg-green-950/60 border-green-700 text-green-300 hover:text-white transition flex items-center gap-1.5"
+                title={portalUser.email || displayUserName}
+              >
+                <User className="w-3.5 h-3.5 text-green-400" />
+                <span className="max-w-[120px] truncate">{displayUserName}</span>
+              </Link>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-lg border bg-neutral-900 hover:bg-red-950 border-neutral-700 hover:border-red-600 text-neutral-200 hover:text-red-300 transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-400" />
+                <span>Logout</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              <Link
+                href="/student-login"
+                className={`px-3 py-1.5 rounded-lg border transition flex items-center gap-1.5 ml-1 ${
+                  isLinkActive("/student-login")
+                    ? "bg-amber-400 text-black border-amber-300"
+                    : "bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-100 hover:text-white"
+                }`}
+              >
+                <Laptop className="w-3.5 h-3.5 text-red-500" />
+                <span>User Login</span>
+              </Link>
 
-          <Link
-            href="/register"
-            className={`px-3.5 py-1.5 rounded-lg transition flex items-center gap-1 shadow-md ml-1 ${
-              isLinkActive("/register")
-                ? "bg-amber-400 text-black"
-                : "bg-red-600 hover:bg-red-700 text-white shadow-red-600/30"
-            }`}
-          >
-            <span>Register</span>
-          </Link>
+              <Link
+                href="/register"
+                className={`px-3.5 py-1.5 rounded-lg transition flex items-center gap-1 shadow-md ml-1 ${
+                  isLinkActive("/register")
+                    ? "bg-amber-400 text-black"
+                    : "bg-red-600 hover:bg-red-700 text-white shadow-red-600/30"
+                }`}
+              >
+                <span>Register</span>
+              </Link>
+            </>
+          )}
         </nav>
 
         {/* MOBILE / TABLET HAMBURGER BUTTON */}
@@ -185,7 +322,9 @@ export default function Navbar() {
           ) : (
             <>
               <Menu className="w-5 h-5 text-white" />
-              <span className="text-xs font-bold text-neutral-200">Menu</span>
+              <span className="text-xs font-bold text-neutral-200 max-w-[100px] truncate">
+                {isAdmin ? "Admin" : portalUser ? displayUserName : "Menu"}
+              </span>
             </>
           )}
         </button>
@@ -254,34 +393,76 @@ export default function Navbar() {
             })}
           </nav>
 
-          {/* User Login & Registration Buttons */}
-          <div className="pt-2.5 border-t border-neutral-800 grid grid-cols-2 gap-2.5">
-            <Link
-              href="/student-login"
-              onClick={() => setMobileOpen(false)}
-              className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
-                isLinkActive("/student-login")
-                  ? "bg-amber-400 text-black border-amber-300"
-                  : "bg-neutral-900 border-neutral-700 text-amber-400"
-              }`}
-            >
-              <Laptop className="w-4 h-4" />
-              <span>User Login</span>
-            </Link>
+          {/* MOBILE AUTH / ACCOUNT ACTIONS */}
+          {isAdmin ? (
+            <div className="pt-2.5 border-t border-neutral-800 grid grid-cols-2 gap-2.5">
+              <Link
+                href="/admin"
+                onClick={() => setMobileOpen(false)}
+                className="py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border bg-red-950/70 border-red-700 text-red-300"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Admin Panel</span>
+              </Link>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border bg-neutral-900 border-neutral-700 text-red-400 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Logout</span>
+              </button>
+            </div>
+          ) : portalUser ? (
+            <div className="pt-2.5 border-t border-neutral-800 grid grid-cols-2 gap-2.5">
+              <Link
+                href="/student-login"
+                onClick={() => setMobileOpen(false)}
+                className="py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border bg-green-950/60 border-green-700 text-green-300"
+              >
+                <User className="w-4 h-4 shrink-0" />
+                <span className="truncate">{displayUserName}</span>
+              </Link>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border bg-neutral-900 border-neutral-700 text-red-400 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Logout</span>
+              </button>
+            </div>
+          ) : (
+            <div className="pt-2.5 border-t border-neutral-800 grid grid-cols-2 gap-2.5">
+              <Link
+                href="/student-login"
+                onClick={() => setMobileOpen(false)}
+                className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                  isLinkActive("/student-login")
+                    ? "bg-amber-400 text-black border-amber-300"
+                    : "bg-neutral-900 border-neutral-700 text-amber-400"
+                }`}
+              >
+                <Laptop className="w-4 h-4" />
+                <span>User Login</span>
+              </Link>
 
-            <Link
-              href="/register"
-              onClick={() => setMobileOpen(false)}
-              className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
-                isLinkActive("/register")
-                  ? "bg-amber-400 text-black border-amber-300"
-                  : "bg-red-600 hover:bg-red-700 border-red-500 text-white"
-              }`}
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Register</span>
-            </Link>
-          </div>
+              <Link
+                href="/register"
+                onClick={() => setMobileOpen(false)}
+                className={`py-3 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                  isLinkActive("/register")
+                    ? "bg-amber-400 text-black border-amber-300"
+                    : "bg-red-600 hover:bg-red-700 border-red-500 text-white"
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Register</span>
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </header>

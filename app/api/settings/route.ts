@@ -165,6 +165,7 @@ export async function POST(req: Request) {
         maxAge: 86400,
         sameSite: "lax",
       });
+      res.cookies.set("mindmory_user_session", "", { path: "/", maxAge: 0 });
       return res;
     }
 
@@ -211,6 +212,7 @@ export async function POST(req: Request) {
         maxAge: 86400,
         sameSite: "lax",
       });
+      res.cookies.set("mindmory_user_session", "", { path: "/", maxAge: 0 });
       return res;
     }
 

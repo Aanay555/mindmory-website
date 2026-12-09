@@ -10,6 +10,8 @@ import {
   PlayCircle,
   Loader2,
   Lock,
+  RefreshCw,
+  FileText,
 } from "lucide-react";
 
 const GOOGLE_SHEET_WEBHOOK_URL =
@@ -25,6 +27,9 @@ export default function OnlineExamPage() {
   const [step, setStep] = useState<
     "checking" | "locked" | "ready" | "test" | "submitting" | "submitted"
   >("checking");
+  const [lockType, setLockType] = useState<"auth" | "paper_pending" | "general">(
+    "general"
+  );
   const [lockReason, setLockReason] = useState("");
   const [studentName, setStudentName] = useState("");
   const [rollNo, setRollNo] = useState("");
@@ -33,7 +38,7 @@ export default function OnlineExamPage() {
   const [categoryName, setCategoryName] = useState("General Knowledge");
 
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
-  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(0); // 0 = No Time Limit
+  const [examDurationMinutes, setExamDurationMinutes] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState<number>(0);
   const [elapsedTime, setElapsedTime] = useState<number>(0);
   const [answers, setAnswers] = useState<{ [key: number]: number }>({});
@@ -44,6 +49,14 @@ export default function OnlineExamPage() {
   const answersRef = useRef<{ [key: number]: number }>({});
   const questionsRef = useRef<ExamQuestion[]>([]);
   const elapsedRef = useRef<number>(0);
+  const startedAtRef = useRef<number>(0);
+  const candidateMetaRef = useRef({
+    rollNo: "",
+    name: "",
+    grade: "Grade 1",
+    school: "Registered School",
+    category: "General Knowledge",
+  });
 
   useEffect(() => {
     answersRef.current = answers;
@@ -53,38 +66,77 @@ export default function OnlineExamPage() {
     questionsRef.current = questions;
   }, [questions]);
 
+  // Persist active exam progress across page refreshes
+  useEffect(() => {
+    if (step !== "test" || !rollNo) return;
+    try {
+      const storageKey = `mindmory_exam_state_${rollNo}`;
+      const prev = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          step: "test",
+          startedAt: prev.startedAt || startedAtRef.current || Date.now(),
+          answers,
+          tabWarnings,
+        })
+      );
+    } catch {}
+  }, [step, answers, tabWarnings, rollNo]);
+
   useEffect(() => {
     const initTerminal = async () => {
       try {
-        // 1. Check User Login Authentication
+        // 1. Check User Login Authentication (HTTP-only cookie persists across refreshes)
         const authRes = await fetch("/api/auth", { cache: "no-store" });
         const authData = await authRes.json();
         if (!authData?.user) {
+          setLockType("auth");
           setLockReason(
-            "Please sign in with your User Login account before entering the Exam Terminal."
+            "You are not signed in. Please sign in with your User Login account first to enter the Exam Terminal."
           );
           setStep("locked");
           return;
         }
 
-        // 2. Load verified candidate from Candidate Desk session
-        const rawStudent = localStorage.getItem("mindmory_current_student");
-        if (!rawStudent) {
-          setLockReason("Please verify your Roll Number on the Candidate Desk first.");
+        // 2. Resolve Candidate Roll Number (from localStorage or authenticated user)
+        let cleanRoll = "";
+        try {
+          const rawStudent = localStorage.getItem("mindmory_current_student");
+          if (rawStudent) {
+            const parsed = JSON.parse(rawStudent);
+            if (parsed?.rollNo) cleanRoll = String(parsed.rollNo).trim().toUpperCase();
+          }
+        } catch {}
+
+        if (!cleanRoll && authData.user.rollNo) {
+          cleanRoll = String(authData.user.rollNo).trim().toUpperCase();
+        }
+
+        if (!cleanRoll && authData.user.email) {
+          const listRes = await fetch("/api/admin/students", { cache: "no-store" });
+          if (listRes.ok) {
+            const listData = await listRes.json();
+            const list = Array.isArray(listData?.students) ? listData.students : [];
+            const match = list.find(
+              (s: any) =>
+                s.email &&
+                String(s.email).toLowerCase() === String(authData.user.email).toLowerCase() &&
+                String(s.payment_status || "").toLowerCase() === "approved" &&
+                String(s.exam_status || "").toLowerCase() !== "completed"
+            );
+            if (match?.rollNo) cleanRoll = String(match.rollNo).trim().toUpperCase();
+          }
+        }
+
+        if (!cleanRoll) {
+          setLockType("general");
+          setLockReason("Please select or verify your Roll Number on the Candidate Desk first.");
           setStep("locked");
           return;
         }
 
-        const parsed = JSON.parse(rawStudent);
-        if (!parsed?.rollNo) {
-          setLockReason("Invalid candidate session. Please verify your Roll Number again.");
-          setStep("locked");
-          return;
-        }
-
-        const cleanRoll = String(parsed.rollNo).trim().toUpperCase();
-
-        // 3. Re-verify Fee Approval, Attempt Status & Fetch Secret Real Exam Paper
+        // 3. Verify Fee Approval, Ownership & Fetch Secret Real Exam Paper
         const verifyRes = await fetch("/api/exam-verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -94,6 +146,7 @@ export default function OnlineExamPage() {
 
         const verifyData = await verifyRes.json().catch(() => ({}));
         if (!verifyRes.ok || !verifyData?.allowed || !verifyData?.student) {
+          setLockType("general");
           setLockReason(
             verifyData?.message ||
               "Access Denied: Your Roll Number is either unapproved or already completed."
@@ -103,18 +156,40 @@ export default function OnlineExamPage() {
         }
 
         const liveStudent = verifyData.student;
-        const currentGrade = liveStudent.grade || parsed.grade || "Grade 1";
-        const currentName = liveStudent.full_name || liveStudent.name || parsed.name || "Candidate";
+        const currentGrade = liveStudent.grade || "Grade 1";
+        const currentName = liveStudent.full_name || liveStudent.name || "Candidate";
         const currentSchool =
-          liveStudent.school_name || liveStudent.school || parsed.school || "Registered School";
-        const currentCategory =
-          liveStudent.category || parsed.category || "General Knowledge";
+          liveStudent.school_name || liveStudent.school || "Registered School";
+        const currentCategory = liveStudent.category || "General Knowledge";
+
+        candidateMetaRef.current = {
+          rollNo: cleanRoll,
+          name: currentName,
+          grade: currentGrade,
+          school: currentSchool,
+          category: currentCategory,
+        };
 
         setRollNo(cleanRoll);
         setStudentName(currentName);
         setSelectedGrade(currentGrade);
         setSchoolName(currentSchool);
         setCategoryName(currentCategory);
+
+        // Save student reference for refreshes
+        try {
+          localStorage.setItem(
+            "mindmory_current_student",
+            JSON.stringify({
+              rollNo: cleanRoll,
+              name: currentName,
+              grade: currentGrade,
+              category: currentCategory,
+              school: currentSchool,
+              payment_status: liveStudent.payment_status || "Approved",
+            })
+          );
+        } catch {}
 
         // 4. Verify Admin's Secret Real Exam Paper exists for this grade
         const secretPaper = verifyData.paper;
@@ -123,8 +198,9 @@ export default function OnlineExamPage() {
           !Array.isArray(secretPaper.questions) ||
           secretPaper.questions.length === 0
         ) {
+          setLockType("paper_pending");
           setLockReason(
-            `Official Exam Paper for ${currentGrade} has not been published by the Admin yet. Please check back later.`
+            `Your account and fee clearance are confirmed (${cleanRoll} • ${currentGrade}), and you are already logged in. However, the Official Exam Paper for ${currentGrade} has not been published by the Admin yet.`
           );
           setStep("locked");
           return;
@@ -164,13 +240,57 @@ export default function OnlineExamPage() {
         } catch {}
 
         setExamDurationMinutes(mins);
-        setTimeLeft(mins * 60);
-        setElapsedTime(0);
-        elapsedRef.current = 0;
 
-        setStep("ready");
+        // 6. Restore active test state on refresh if test was already started
+        let restoredToActiveTest = false;
+        try {
+          const savedRaw = localStorage.getItem(`mindmory_exam_state_${cleanRoll}`);
+          if (savedRaw) {
+            const saved = JSON.parse(savedRaw);
+            if (saved?.step === "test" && saved?.startedAt) {
+              const restoredAnswers =
+                saved.answers && typeof saved.answers === "object" ? saved.answers : {};
+              const restoredWarnings = Number(saved.tabWarnings) || 0;
+              const elapsedSecs = Math.max(
+                0,
+                Math.floor((Date.now() - Number(saved.startedAt)) / 1000)
+              );
+
+              startedAtRef.current = Number(saved.startedAt);
+              elapsedRef.current = elapsedSecs;
+              setElapsedTime(elapsedSecs);
+              setAnswers(restoredAnswers);
+              answersRef.current = restoredAnswers;
+              setTabWarnings(restoredWarnings);
+
+              if (mins > 0) {
+                const remaining = Math.max(0, mins * 60 - elapsedSecs);
+                setTimeLeft(remaining);
+                if (remaining === 0) {
+                  let score = 0;
+                  mapped.forEach((q, idx) => {
+                    if (restoredAnswers[idx] === q.correct) score += 1;
+                  });
+                  await submitExamResult(score);
+                  return;
+                }
+              }
+
+              setStep("test");
+              restoredToActiveTest = true;
+            }
+          }
+        } catch {}
+
+        if (!restoredToActiveTest) {
+          setTimeLeft(mins * 60);
+          setElapsedTime(0);
+          elapsedRef.current = 0;
+          setStep("ready");
+        }
       } catch {
-        setLockReason("Unable to verify candidate session. Please log in again.");
+        setLockType("general");
+        setLockReason("Unable to verify candidate session. Please return to the Candidate Desk.");
         setStep("locked");
       }
     };
@@ -178,7 +298,6 @@ export default function OnlineExamPage() {
     initTerminal();
   }, []);
 
-  // Anti-cheat tab switch detector during active test
   useEffect(() => {
     if (step !== "test") return;
     const handleVisibility = () => {
@@ -190,7 +309,6 @@ export default function OnlineExamPage() {
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, [step]);
 
-  // Timer: Untimed (elapsed count) OR Custom Countdown
   useEffect(() => {
     if (step !== "test") return;
     const interval = setInterval(() => {
@@ -237,6 +355,13 @@ export default function OnlineExamPage() {
     submittedRef.current = true;
     setStep("submitting");
 
+    const meta = candidateMetaRef.current;
+    const activeRoll = (meta.rollNo || rollNo).trim().toUpperCase();
+    const activeName = (meta.name || studentName).trim();
+    const activeGrade = meta.grade || selectedGrade;
+    const activeSchool = meta.school || schoolName;
+    const activeCategory = meta.category || categoryName;
+
     const currentQuestions = questionsRef.current;
     const timeSpentSeconds = elapsedRef.current;
     const timeSpentFormatted = `${Math.floor(timeSpentSeconds / 60)}m ${
@@ -247,17 +372,16 @@ export default function OnlineExamPage() {
       (calculatedScore / Math.max(total, 1)) * 100
     );
 
-    // 1. Save result to Supabase (/api/results)
     try {
       await fetch("/api/results", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          rollNo: rollNo.trim().toUpperCase(),
-          name: studentName.trim(),
-          grade: selectedGrade,
-          school: schoolName,
-          category: categoryName,
+          rollNo: activeRoll,
+          name: activeName,
+          grade: activeGrade,
+          school: activeSchool,
+          category: activeCategory,
           score: calculatedScore,
           total,
           percentage,
@@ -266,7 +390,6 @@ export default function OnlineExamPage() {
       });
     } catch {}
 
-    // 2. Also transmit to Google Sheets webhook
     try {
       if (!GOOGLE_SHEET_WEBHOOK_URL.includes("DEMO_REPLACE")) {
         await fetch(GOOGLE_SHEET_WEBHOOK_URL, {
@@ -274,9 +397,9 @@ export default function OnlineExamPage() {
           mode: "no-cors",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            studentName: studentName.trim(),
-            rollNo: rollNo.trim().toUpperCase(),
-            selectedGrade,
+            studentName: activeName,
+            rollNo: activeRoll,
+            selectedGrade: activeGrade,
             score: calculatedScore,
             totalQuestions: total,
             percentage,
@@ -286,8 +409,29 @@ export default function OnlineExamPage() {
       }
     } catch {}
 
+    try {
+      localStorage.removeItem(`mindmory_exam_state_${activeRoll}`);
+    } catch {}
+
     setFinalScore(calculatedScore);
     setStep("submitted");
+  };
+
+  const handleStartExamNow = () => {
+    const now = Date.now();
+    startedAtRef.current = now;
+    try {
+      localStorage.setItem(
+        `mindmory_exam_state_${rollNo}`,
+        JSON.stringify({
+          step: "test",
+          startedAt: now,
+          answers: {},
+          tabWarnings: 0,
+        })
+      );
+    } catch {}
+    setStep("test");
   };
 
   const handleFinalSubmit = () => {
@@ -305,7 +449,6 @@ export default function OnlineExamPage() {
   return (
     <div className="min-h-screen bg-black text-neutral-100 font-sans selection:bg-red-600 selection:text-white p-4 sm:p-8">
       <div className="max-w-3xl mx-auto space-y-6">
-        {/* Top Header */}
         <div className="flex justify-between items-center bg-neutral-950 p-4 sm:p-5 rounded-2xl border border-neutral-800">
           <div>
             <span className="text-red-500 text-[10px] font-bold uppercase tracking-widest block">
@@ -323,7 +466,6 @@ export default function OnlineExamPage() {
           </Link>
         </div>
 
-        {/* CHECKING */}
         {step === "checking" && (
           <div className="bg-neutral-950 p-12 rounded-3xl border border-neutral-800 text-center space-y-4">
             <Loader2 className="w-8 h-8 text-red-500 animate-spin mx-auto" />
@@ -333,28 +475,98 @@ export default function OnlineExamPage() {
           </div>
         )}
 
-        {/* LOCKED */}
         {step === "locked" && (
-          <div className="bg-neutral-950 p-8 sm:p-10 rounded-3xl border border-red-900/60 text-center space-y-5 shadow-2xl">
-            <div className="w-14 h-14 bg-red-950 border border-red-700 rounded-2xl flex items-center justify-center text-red-400 mx-auto">
-              <Lock className="w-7 h-7" />
+          <div
+            className={`bg-neutral-950 p-8 sm:p-10 rounded-3xl border text-center space-y-5 shadow-2xl ${
+              lockType === "paper_pending"
+                ? "border-amber-700/60"
+                : "border-red-900/60"
+            }`}
+          >
+            <div
+              className={`w-14 h-14 border rounded-2xl flex items-center justify-center mx-auto ${
+                lockType === "paper_pending"
+                  ? "bg-amber-950/70 border-amber-600 text-amber-400"
+                  : "bg-red-950 border-red-700 text-red-400"
+              }`}
+            >
+              {lockType === "paper_pending" ? (
+                <Clock className="w-7 h-7" />
+              ) : (
+                <Lock className="w-7 h-7" />
+              )}
             </div>
-            <h2 className="text-xl font-black text-white">Exam Terminal Locked</h2>
+
+            <h2 className="text-xl font-black text-white">
+              {lockType === "paper_pending"
+                ? "Exam Paper Pending Admin Upload"
+                : "Exam Terminal Locked"}
+            </h2>
+
             <p className="text-xs text-neutral-300 max-w-md mx-auto leading-relaxed">
               {lockReason}
             </p>
-            <div className="pt-2">
+
+            {lockType === "paper_pending" && (
+              <div className="max-w-md mx-auto bg-neutral-900/80 border border-neutral-800 rounded-2xl p-4 text-[11px] text-neutral-300 text-left space-y-1.5">
+                <p className="font-bold text-amber-400">
+                  No need to log in again:
+                </p>
+                <p>
+                  • Your portal session and fee approval for{" "}
+                  <strong className="text-white">{selectedGrade}</strong> are already active.
+                </p>
+                <p>
+                  • Once the Admin publishes the{" "}
+                  <strong className="text-white">Secret Real Exam Paper</strong> for{" "}
+                  {selectedGrade}, click <strong className="text-white">Check Again</strong> below to start immediately.
+                </p>
+              </div>
+            )}
+
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              {lockType === "paper_pending" && (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-black font-black rounded-xl text-xs uppercase tracking-wider transition cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Check Again</span>
+                </button>
+              )}
+
               <Link
                 href="/student-login"
-                className="inline-block px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition"
+                className={`inline-flex items-center gap-2 px-6 py-3 font-bold rounded-xl text-xs uppercase tracking-wider transition ${
+                  lockType === "auth"
+                    ? "bg-red-600 hover:bg-red-700 text-white"
+                    : "bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white"
+                }`}
               >
-                Go to User Login &amp; Candidate Desk →
+                {lockType === "auth" ? (
+                  <span>Go to User Login →</span>
+                ) : (
+                  <>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Candidate Desk</span>
+                  </>
+                )}
               </Link>
+
+              {lockType === "paper_pending" && (
+                <Link
+                  href="/paper-pattern"
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Practice Model Papers</span>
+                </Link>
+              )}
             </div>
           </div>
         )}
 
-        {/* READY SCREEN */}
         {step === "ready" && (
           <div className="bg-neutral-950 p-6 sm:p-10 rounded-3xl border border-red-900/50 space-y-6 shadow-2xl text-left">
             <div className="space-y-2 text-center max-w-md mx-auto">
@@ -399,14 +611,14 @@ export default function OnlineExamPage() {
               <p className="flex items-center gap-1.5 font-bold text-neutral-300">
                 <ShieldCheck className="w-3.5 h-3.5 text-red-500" /> Exam Security &amp; Conditions:
               </p>
-              <p>• Switching browser tabs during the exam is monitored.</p>
+              <p>• Your progress stays saved even if you refresh this page.</p>
               <p>• Score and completion timestamp sync directly to the official database.</p>
             </div>
 
             <div className="max-w-md mx-auto">
               <button
                 type="button"
-                onClick={() => setStep("test")}
+                onClick={handleStartExamNow}
                 className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition shadow-[0_0_20px_rgba(220,38,38,0.5)] cursor-pointer"
               >
                 Start Online Exam Now →
@@ -415,7 +627,6 @@ export default function OnlineExamPage() {
           </div>
         )}
 
-        {/* ACTIVE TEST QUESTIONS */}
         {step === "test" && (
           <div className="bg-neutral-950 p-6 sm:p-8 rounded-3xl border border-neutral-800 space-y-6">
             <div className="flex justify-between items-center border-b border-neutral-800 pb-4">
@@ -487,7 +698,6 @@ export default function OnlineExamPage() {
           </div>
         )}
 
-        {/* SUBMITTING LOADER */}
         {step === "submitting" && (
           <div className="bg-neutral-950 p-12 rounded-3xl border border-neutral-800 text-center space-y-4">
             <Loader2 className="w-10 h-10 text-red-500 animate-spin mx-auto" />
@@ -500,7 +710,6 @@ export default function OnlineExamPage() {
           </div>
         )}
 
-        {/* SUBMITTED SUCCESS CARD */}
         {step === "submitted" && (
           <div className="bg-neutral-950 p-8 sm:p-12 rounded-3xl border border-green-800/60 text-center space-y-5 shadow-2xl">
             <div className="w-16 h-16 bg-green-950 border border-green-600 rounded-2xl flex items-center justify-center text-green-400 mx-auto">

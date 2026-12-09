@@ -16,9 +16,7 @@ import {
   UserPlus,
   Mail,
   KeyRound,
-  Building2,
-  Phone,
-  User,
+  HelpCircle,
 } from "lucide-react";
 
 interface PortalUser {
@@ -27,31 +25,62 @@ interface PortalUser {
   email: string;
   schoolName?: string;
   phone?: string;
+  rollNo?: string;
 }
 
 export default function StudentLoginPage() {
   const router = useRouter();
 
-  // USER AUTHENTICATION STATE
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<PortalUser | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
 
-  const [loginEmail, setLoginEmail] = useState("");
+  const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [signupName, setSignupName] = useState("");
-  const [signupSchool, setSignupSchool] = useState("");
-  const [signupPhone, setSignupPhone] = useState("");
-  const [signupEmail, setSignupEmail] = useState("");
-  const [signupPassword, setSignupPassword] = useState("");
 
-  // CANDIDATE DESK STATE
+  const [myCandidates, setMyCandidates] = useState<any[]>([]);
   const [rollInput, setRollInput] = useState("");
   const [candidate, setCandidate] = useState<any>(null);
   const [searchingRoll, setSearchingRoll] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  const loadUserCandidates = async (currentUser: PortalUser) => {
+    try {
+      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const apiList = Array.isArray(data) ? data : data?.students || [];
+
+      const owned = apiList
+        .map((st: any) => ({
+          ...st,
+          rollNo: st.rollNo || st.roll_no,
+          fatherName: st.fatherName || st.father_name || "",
+          payment_status: st.payment_status || "Pending",
+        }))
+        .filter((st: any) => {
+          const emailMatch =
+            currentUser.email &&
+            st.email &&
+            String(st.email).trim().toLowerCase() ===
+              String(currentUser.email).trim().toLowerCase();
+          const rollMatch =
+            currentUser.rollNo &&
+            st.rollNo &&
+            String(st.rollNo).trim().toUpperCase() ===
+              String(currentUser.rollNo).trim().toUpperCase();
+          return Boolean(emailMatch || rollMatch);
+        });
+
+      setMyCandidates(owned);
+      if (owned.length === 1) {
+        setCandidate(owned[0]);
+        setRollInput(owned[0].rollNo);
+      }
+    } catch {}
+  };
 
   useEffect(() => {
     const roll = new URLSearchParams(window.location.search).get("roll");
@@ -60,7 +89,10 @@ export default function StudentLoginPage() {
     fetch("/api/auth", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
-        if (data?.user) setUser(data.user);
+        if (data?.user) {
+          setUser(data.user);
+          loadUserCandidates(data.user);
+        }
       })
       .catch(() => {})
       .finally(() => setAuthChecking(false));
@@ -72,29 +104,25 @@ export default function StudentLoginPage() {
     setAuthLoading(true);
 
     try {
-      const payload =
-        authMode === "login"
-          ? { action: "login", email: loginEmail, password: loginPassword }
-          : {
-              action: "signup",
-              fullName: signupName,
-              schoolName: signupSchool,
-              phone: signupPhone,
-              email: signupEmail,
-              password: signupPassword,
-            };
-
       const res = await fetch("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          action: "login",
+          identifier: loginIdentifier.trim(),
+          password: loginPassword,
+        }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.user) {
-        setAuthError(data.error || "Authentication failed. Please check your credentials.");
+        setAuthError(
+          data.error || "Invalid Email / Roll Number or Password."
+        );
       } else {
         setUser(data.user);
+        await loadUserCandidates(data.user);
+        window.dispatchEvent(new Event("mindmory-auth-change"));
       }
     } catch {
       setAuthError("Network error while authenticating. Please try again.");
@@ -111,13 +139,17 @@ export default function StudentLoginPage() {
         body: JSON.stringify({ action: "logout" }),
       });
     } catch {}
+    localStorage.removeItem("mindmory_current_student");
     setUser(null);
+    setMyCandidates([]);
     setCandidate(null);
     setErrorMsg("");
+    window.dispatchEvent(new Event("mindmory-auth-change"));
   };
 
   const handleSearchRoll = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     setErrorMsg("");
     setCandidate(null);
 
@@ -147,13 +179,33 @@ export default function StudentLoginPage() {
           st.rollNo?.replace(/\D/g, "") === query.replace(/\D/g, "")
       );
 
-      if (found) {
-        setCandidate(found);
-      } else {
+      if (!found) {
         setErrorMsg(
-          `Roll Number "${query}" not found in database. Please register first or verify your institutional slip.`
+          `Roll Number "${query}" not found in database. Please register first.`
         );
+        return;
       }
+
+      // Security check: only allow opening candidates owned by this logged-in account
+      const ownsByEmail =
+        user.email &&
+        found.email &&
+        String(found.email).trim().toLowerCase() ===
+          String(user.email).trim().toLowerCase();
+      const ownsByRoll =
+        user.rollNo &&
+        found.rollNo &&
+        String(found.rollNo).trim().toUpperCase() ===
+          String(user.rollNo).trim().toUpperCase();
+
+      if (!ownsByEmail && !ownsByRoll) {
+        setErrorMsg(
+          `Access Denied: Roll Number "${found.rollNo}" belongs to a different account. Please Logout and sign in with that candidate's Email/Roll Number and Password.`
+        );
+        return;
+      }
+
+      setCandidate(found);
     } catch {
       setErrorMsg("Error accessing candidate registry.");
     } finally {
@@ -164,24 +216,26 @@ export default function StudentLoginPage() {
   const isFeeApproved =
     (candidate?.payment_status || "").toLowerCase() === "approved";
 
-  const handleLaunchExam = () => {
-    if (!candidate) return;
+  const launchSpecificCandidate = (targetCand: any) => {
+    if (!targetCand) return;
+    const approved =
+      (targetCand.payment_status || "").toLowerCase() === "approved";
 
-    if (!isFeeApproved) {
+    if (!approved) {
       setErrorMsg(
-        "Fee Verification Pending: Your school's deposit slip has not been approved by the MINDMORY Secretariat yet."
+        "Fee Verification Pending: Your deposit slip has not been approved by Admin yet."
       );
       return;
     }
 
     const candidateSession = {
-      rollNo: candidate.rollNo,
-      name: candidate.name,
-      fatherName: candidate.fatherName || "",
-      grade: candidate.grade || "Grade 1",
-      category: candidate.category || "General Knowledge",
-      school: candidate.school || "Registered School",
-      payment_status: candidate.payment_status || "Approved",
+      rollNo: targetCand.rollNo,
+      name: targetCand.name,
+      fatherName: targetCand.fatherName || "",
+      grade: targetCand.grade || "Grade 1",
+      category: targetCand.category || "General Knowledge",
+      school: targetCand.school || "Registered School",
+      payment_status: targetCand.payment_status || "Approved",
     };
 
     localStorage.setItem(
@@ -211,49 +265,18 @@ export default function StudentLoginPage() {
         </Link>
 
         {!user ? (
-          /* STEP 1: USER LOGIN / SIGNUP AUTHENTICATION */
+          /* STEP 1: SECURE PASSWORD LOGIN */
           <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
             <div>
               <span className="text-[10px] font-mono text-red-500 uppercase font-bold tracking-widest block">
-                MINDMORY PORTAL AUTHENTICATION
+                MINDMORY SECURE PORTAL LOGIN
               </span>
               <h1 className="text-2xl sm:text-3xl font-black text-white mt-1">
-                {authMode === "login" ? "User Login" : "Create Portal Account"}
+                User Login
               </h1>
               <p className="text-xs text-neutral-400 mt-1">
-                Sign in first to register candidates, practice model papers, open the candidate desk, and attempt the approved online exam.
+                Sign in with the Email (or Roll Number) and Password you created during registration.
               </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 bg-black p-1.5 rounded-2xl border border-neutral-850">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("login");
-                  setAuthError("");
-                }}
-                className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  authMode === "login"
-                    ? "bg-red-600 text-white shadow-md"
-                    : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("signup");
-                  setAuthError("");
-                }}
-                className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  authMode === "signup"
-                    ? "bg-red-600 text-white shadow-md"
-                    : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                Create Account
-              </button>
             </div>
 
             {authError && (
@@ -263,133 +286,80 @@ export default function StudentLoginPage() {
               </div>
             )}
 
-            {authMode === "login" ? (
-              <form onSubmit={handleAuthSubmit} className="space-y-4 text-xs">
-                <div>
-                  <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-red-500" />
-                    <span>Email Address</span>
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="user@school.com"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
-                  />
-                </div>
+            <form onSubmit={handleAuthSubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-red-500" />
+                  <span>Registered Email or Roll Number</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. user@school.com or MM-2026-1101"
+                  value={loginIdentifier}
+                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
+                />
+              </div>
 
-                <div>
-                  <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Password</span>
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter your password"
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Password</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Enter your password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
+                />
+              </div>
 
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30"
-                >
-                  {authLoading ? "Signing In..." : "Sign In to Candidate Desk →"}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleAuthSubmit} className="space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-red-500" />
-                      <span>Full Name</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Ayesha Khan"
-                      value={signupName}
-                      onChange={(e) => setSignupName(e.target.value)}
-                      className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-green-500" />
-                      <span>Phone / WhatsApp</span>
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="03001234567"
-                      value={signupPhone}
-                      onChange={(e) => setSignupPhone(e.target.value)}
-                      className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30"
+              >
+                {authLoading ? "Verifying Credentials..." : "Sign In to Candidate Desk →"}
+              </button>
+            </form>
 
-                <div>
-                  <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-amber-400" />
-                    <span>School / Institution Name</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. The City School"
-                    value={signupSchool}
-                    onChange={(e) => setSignupSchool(e.target.value)}
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
-                  />
-                </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-neutral-900 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowForgotHelp((v) => !v)}
+                className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Forgot Password?</span>
+              </button>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-neutral-300 font-bold mb-1.5">Email Address</label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="user@school.com"
-                      value={signupEmail}
-                      onChange={(e) => setSignupEmail(e.target.value)}
-                      className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-neutral-300 font-bold mb-1.5">
-                      Password (min 6 chars)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      placeholder="Create password"
-                      value={signupPassword}
-                      onChange={(e) => setSignupPassword(e.target.value)}
-                      className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                </div>
+              <Link
+                href="/register"
+                className="text-neutral-300 hover:text-white font-bold inline-flex items-center gap-1.5"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-red-500" />
+                <span>Not Registered? Register &amp; Create Password →</span>
+              </Link>
+            </div>
 
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30"
-                >
-                  {authLoading ? "Creating Account..." : "Create Account & Continue →"}
-                </button>
-              </form>
+            {showForgotHelp && (
+              <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4 text-xs text-neutral-300 space-y-1.5">
+                <p className="font-bold text-amber-400">Password Reset Assistance</p>
+                <p className="leading-relaxed">
+                  To reset a forgotten password, please contact the MINDMORY Secretariat via the{" "}
+                  <Link href="/contact" className="text-red-400 underline font-semibold">
+                    Contact Helpdesk
+                  </Link>{" "}
+                  or email with your Roll Number and School Name. The Admin can set a new password for your account immediately.
+                </p>
+              </div>
             )}
           </div>
         ) : (
-          /* STEP 2: LOGGED-IN USER JOURNEY + CANDIDATE DESK */
+          /* STEP 2: AUTHENTICATED USER'S OWN CANDIDATE DESK */
           <>
             <div className="bg-neutral-950 border border-neutral-850 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -403,7 +373,7 @@ export default function StudentLoginPage() {
                   <span className="text-sm font-black text-white block">{user.fullName}</span>
                   <span className="text-[11px] text-neutral-400">
                     {user.schoolName ? `${user.schoolName} • ` : ""}
-                    {user.email}
+                    {user.email || user.rollNo}
                   </span>
                 </div>
               </div>
@@ -418,7 +388,6 @@ export default function StudentLoginPage() {
               </button>
             </div>
 
-            {/* GUIDED WORKFLOW STEPS */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link
                 href="/register"
@@ -461,28 +430,78 @@ export default function StudentLoginPage() {
               </Link>
             </div>
 
+            {/* USER'S OWN REGISTERED CANDIDATES LIST */}
+            {myCandidates.length > 0 && (
+              <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-3">
+                <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
+                  YOUR REGISTERED CANDIDATES ({myCandidates.length})
+                </span>
+                <div className="space-y-2.5">
+                  {myCandidates.map((mc) => {
+                    const approved =
+                      (mc.payment_status || "").toLowerCase() === "approved";
+                    return (
+                      <div
+                        key={mc.rollNo}
+                        className="bg-black border border-neutral-850 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-red-400 mr-2">
+                            {mc.rollNo}
+                          </span>
+                          <span className="font-bold text-white">{mc.name}</span>
+                          <span className="text-neutral-400 block text-[11px] mt-0.5">
+                            {mc.grade} • {mc.category} • Fee:{" "}
+                            <strong
+                              className={approved ? "text-green-400" : "text-amber-400"}
+                            >
+                              {mc.payment_status}
+                            </strong>
+                          </span>
+                        </div>
+
+                        {approved ? (
+                          <button
+                            type="button"
+                            onClick={() => launchSpecificCandidate(mc)}
+                            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <Laptop className="w-3.5 h-3.5" />
+                            <span>Launch Exam →</span>
+                          </button>
+                        ) : (
+                          <span className="px-3 py-1.5 bg-amber-950/60 border border-amber-800 text-amber-300 rounded-xl text-[11px] font-bold shrink-0">
+                            Pending Admin Fee Approval
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <span className="text-[10px] font-mono text-red-500 uppercase font-bold tracking-widest block">
-                STEP 3 • OFFICIAL CANDIDATE DESK
+                STEP 3 • VERIFY YOUR ROLL NUMBER
               </span>
               <h1 className="text-2xl sm:text-3xl font-black text-white mt-1">
-                Verify Roll Number &amp; Exam Launch
+                Candidate Verification &amp; Exam Launch
               </h1>
               <p className="text-xs text-neutral-400 mt-1">
-                Enter your allotted Roll Number to verify your institutional enrollment, check fee approval status, and begin the online assessment.
+                Only Roll Numbers registered under your authenticated account can be launched here.
               </p>
             </div>
 
-            {/* SEARCH FORM */}
             <form onSubmit={handleSearchRoll} className="space-y-3">
               <label className="block text-xs font-bold text-neutral-300">
-                Candidate Roll Number (e.g. MM-2026-1101)
+                Your Candidate Roll Number (e.g. MM-2026-1101)
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   required
-                  placeholder="Enter Roll Number..."
+                  placeholder="Enter Your Roll Number..."
                   value={rollInput}
                   onChange={(e) => setRollInput(e.target.value)}
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-xs text-white uppercase font-mono tracking-wider focus:outline-none focus:border-red-600"
@@ -505,7 +524,6 @@ export default function StudentLoginPage() {
               </div>
             )}
 
-            {/* CANDIDATE VERIFIED CARD */}
             {candidate && (
               <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 space-y-5 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-neutral-900 pb-4">
@@ -564,7 +582,7 @@ export default function StudentLoginPage() {
                   {isFeeApproved ? (
                     <button
                       type="button"
-                      onClick={handleLaunchExam}
+                      onClick={() => launchSpecificCandidate(candidate)}
                       className="w-full py-3.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl text-xs sm:text-sm uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-lg shadow-red-600/40 cursor-pointer"
                     >
                       <Laptop className="w-4 h-4" />
@@ -574,7 +592,7 @@ export default function StudentLoginPage() {
                     <div className="bg-amber-950/40 border border-amber-800/70 p-4 rounded-2xl text-xs text-amber-200 flex items-center gap-2.5">
                       <Lock className="w-4 h-4 text-amber-400 shrink-0" />
                       <span>
-                        Exam access is locked until your school&apos;s bank deposit slip is verified and approved by Admin.
+                        Exam access is locked until your bank deposit slip is verified and approved by Admin.
                       </span>
                     </div>
                   )}

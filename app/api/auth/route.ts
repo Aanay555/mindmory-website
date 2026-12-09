@@ -13,6 +13,12 @@ const AUTH_SECRET =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   "mindmory_portal_secret";
 
+const noCacheHeaders = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
   const hash = crypto.scryptSync(password, salt, 64).toString("hex");
@@ -20,7 +26,7 @@ function hashPassword(password: string): string {
 }
 
 function verifyPassword(password: string, stored: string): boolean {
-  const [salt, key] = stored.split(":");
+  const [salt, key] = String(stored || "").split(":");
   if (!salt || !key) return false;
   const keyBuf = Buffer.from(key, "hex");
   const derivedBuf = crypto.scryptSync(password, salt, 64);
@@ -48,11 +54,19 @@ function verifyToken(token: string): any | null {
 
 export async function GET() {
   const cookieStore = await cookies();
+  const adminSession = cookieStore.get("mindmory_admin_session")?.value;
+
+  if (adminSession === "authenticated_super_admin") {
+    return NextResponse.json({ user: null }, { headers: noCacheHeaders });
+  }
+
   const token = cookieStore.get("mindmory_user_session")?.value;
-  if (!token) return NextResponse.json({ user: null });
+  if (!token) {
+    return NextResponse.json({ user: null }, { headers: noCacheHeaders });
+  }
 
   const user = verifyToken(token);
-  return NextResponse.json({ user: user || null });
+  return NextResponse.json({ user: user || null }, { headers: noCacheHeaders });
 }
 
 export async function POST(req: Request) {
@@ -60,15 +74,14 @@ export async function POST(req: Request) {
     const body = await req.json();
 
     if (body.action === "logout") {
-      const res = NextResponse.json({ success: true });
+      const res = NextResponse.json({ success: true }, { headers: noCacheHeaders });
       res.cookies.set("mindmory_user_session", "", { path: "/", maxAge: 0 });
       return res;
     }
 
-    const email = String(body.email || "").trim().toLowerCase();
-    const password = String(body.password || "");
-
     if (body.action === "signup") {
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
       const fullName = String(body.fullName || "").trim();
       const schoolName = String(body.schoolName || "").trim();
       const phone = String(body.phone || "").trim();
@@ -84,7 +97,7 @@ export async function POST(req: Request) {
         .from("portal_users")
         .select("id")
         .eq("email", email)
-        .single();
+        .maybeSingle();
 
       if (existing) {
         return NextResponse.json(
@@ -118,46 +131,122 @@ export async function POST(req: Request) {
         phone: data.phone,
       };
 
-      const res = NextResponse.json({ success: true, user: userPayload });
+      const res = NextResponse.json({ success: true, user: userPayload }, { headers: noCacheHeaders });
       res.cookies.set("mindmory_user_session", signToken(userPayload), {
         httpOnly: true,
         path: "/",
         maxAge: 86400 * 7,
         sameSite: "lax",
       });
+      res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });
+      res.cookies.set("admin_session", "", { path: "/", maxAge: 0 });
       return res;
     }
 
     if (body.action === "login") {
-      if (!email || !password) {
-        return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
+      const identifier = String(body.identifier || body.email || "").trim();
+      const password = String(body.password || "");
+
+      if (!identifier || !password) {
+        return NextResponse.json(
+          { error: "Email (or Roll Number) and Password are required." },
+          { status: 400 }
+        );
       }
 
-      const { data, error } = await supabase
-        .from("portal_users")
-        .select("id, full_name, email, school_name, phone, password_hash")
-        .eq("email", email)
-        .single();
+      let userPayload: any = null;
 
-      if (error || !data || !verifyPassword(password, data.password_hash)) {
-        return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+      if (identifier.includes("@")) {
+        const cleanEmail = identifier.toLowerCase();
+        const { data: pUser } = await supabase
+          .from("portal_users")
+          .select("id, full_name, email, school_name, phone, password_hash")
+          .eq("email", cleanEmail)
+          .maybeSingle();
+
+        if (pUser && verifyPassword(password, pUser.password_hash)) {
+          userPayload = {
+            id: pUser.id,
+            fullName: pUser.full_name,
+            email: pUser.email,
+            schoolName: pUser.school_name,
+            phone: pUser.phone,
+          };
+        } else {
+          // Fallback: check candidates table if registered directly with password
+          const { data: candList } = await supabase
+            .from("candidates")
+            .select("*")
+            .eq("email", cleanEmail)
+            .order("id", { ascending: false });
+
+          const matchedCand = (candList || []).find(
+            (c: any) => c.password_hash && verifyPassword(password, c.password_hash)
+          );
+          if (matchedCand) {
+            userPayload = {
+              id: matchedCand.id,
+              fullName: matchedCand.full_name || matchedCand.name || "Candidate",
+              email: cleanEmail,
+              schoolName: matchedCand.school_name || matchedCand.school || "",
+              phone: matchedCand.phone || "",
+              rollNo: matchedCand.roll_no,
+            };
+          }
+        }
+      } else {
+        // Login via Roll Number + Password
+        const cleanRoll = identifier.toUpperCase();
+        const { data: cand } = await supabase
+          .from("candidates")
+          .select("*")
+          .eq("roll_no", cleanRoll)
+          .maybeSingle();
+
+        if (cand) {
+          let passwordValid = false;
+          if (cand.password_hash) {
+            passwordValid = verifyPassword(password, cand.password_hash);
+          } else if (cand.email) {
+            const { data: pUser } = await supabase
+              .from("portal_users")
+              .select("password_hash")
+              .eq("email", String(cand.email).trim().toLowerCase())
+              .maybeSingle();
+            if (pUser) {
+              passwordValid = verifyPassword(password, pUser.password_hash);
+            }
+          }
+
+          if (passwordValid) {
+            userPayload = {
+              id: cand.id,
+              fullName: cand.full_name || cand.name || "Candidate",
+              email: String(cand.email || "").trim().toLowerCase(),
+              schoolName: cand.school_name || cand.school || "",
+              phone: cand.phone || "",
+              rollNo: cand.roll_no,
+            };
+          }
+        }
       }
 
-      const userPayload = {
-        id: data.id,
-        fullName: data.full_name,
-        email: data.email,
-        schoolName: data.school_name,
-        phone: data.phone,
-      };
+      if (!userPayload) {
+        return NextResponse.json(
+          { error: "Invalid Email / Roll Number or Password." },
+          { status: 401 }
+        );
+      }
 
-      const res = NextResponse.json({ success: true, user: userPayload });
+      const res = NextResponse.json({ success: true, user: userPayload }, { headers: noCacheHeaders });
       res.cookies.set("mindmory_user_session", signToken(userPayload), {
         httpOnly: true,
         path: "/",
         maxAge: 86400 * 7,
         sameSite: "lax",
       });
+      res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });
+      res.cookies.set("admin_session", "", { path: "/", maxAge: 0 });
       return res;
     }
 
