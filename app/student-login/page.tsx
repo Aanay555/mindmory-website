@@ -186,7 +186,6 @@ export default function StudentLoginPage() {
         return;
       }
 
-      // Security check: only allow opening candidates owned by this logged-in account
       const ownsByEmail =
         user.email &&
         found.email &&
@@ -265,101 +264,121 @@ export default function StudentLoginPage() {
         </Link>
 
         {!user ? (
-          /* STEP 1: SECURE PASSWORD LOGIN */
-          <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
-            <div>
-              <span className="text-[10px] font-mono text-red-500 uppercase font-bold tracking-widest block">
-                MINDMORY SECURE PORTAL LOGIN
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-white mt-1">
-                User Login
-              </h1>
-              <p className="text-xs text-neutral-400 mt-1">
-                Sign in with the Email (or Roll Number) and Password you created during registration.
-              </p>
-            </div>
-
-            {authError && (
-              <div className="bg-red-950/80 border border-red-800 text-red-300 p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-                <span>{authError}</span>
+          <div className="space-y-5">
+            {/* CLEAR NEW USER CALLOUT */}
+            <div className="bg-amber-950/30 border border-amber-700/60 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">
+                  NEW STUDENT / FIRST TIME HERE?
+                </span>
+                <p className="text-xs text-neutral-200 leading-relaxed">
+                  First register to get your <strong className="text-white">Roll Number</strong> and create your <strong className="text-white">Email &amp; Password</strong>.
+                </p>
               </div>
-            )}
-
-            <form onSubmit={handleAuthSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-red-500" />
-                  <span>Registered Email or Roll Number</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. user@school.com or MM-2026-1101"
-                  value={loginIdentifier}
-                  onChange={(e) => setLoginIdentifier(e.target.value)}
-                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Password</span>
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="Enter your password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30"
-              >
-                {authLoading ? "Verifying Credentials..." : "Sign In to Candidate Desk →"}
-              </button>
-            </form>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-neutral-900 text-xs">
-              <button
-                type="button"
-                onClick={() => setShowForgotHelp((v) => !v)}
-                className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                <span>Forgot Password?</span>
-              </button>
-
               <Link
                 href="/register"
-                className="text-neutral-300 hover:text-white font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shrink-0 transition shadow-lg shadow-red-600/30"
               >
-                <UserPlus className="w-3.5 h-3.5 text-red-500" />
-                <span>Not Registered? Register &amp; Create Password →</span>
+                <UserPlus className="w-4 h-4" />
+                <span>Register New Account →</span>
               </Link>
             </div>
 
-            {showForgotHelp && (
-              <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4 text-xs text-neutral-300 space-y-1.5">
-                <p className="font-bold text-amber-400">Password Reset Assistance</p>
-                <p className="leading-relaxed">
-                  To reset a forgotten password, please contact the MINDMORY Secretariat via the{" "}
-                  <Link href="/contact" className="text-red-400 underline font-semibold">
-                    Contact Helpdesk
-                  </Link>{" "}
-                  or email with your Roll Number and School Name. The Admin can set a new password for your account immediately.
+            {/* SECURE PASSWORD LOGIN */}
+            <div className="bg-neutral-950 border border-neutral-850 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
+              <div>
+                <span className="text-[10px] font-mono text-red-500 uppercase font-bold tracking-widest block">
+                  ALREADY REGISTERED?
+                </span>
+                <h1 className="text-2xl sm:text-3xl font-black text-white mt-1">
+                  User Login
+                </h1>
+                <p className="text-xs text-neutral-400 mt-1">
+                  Sign in with the Email (or Roll Number) and Password you created during registration.
                 </p>
               </div>
-            )}
+
+              {authError && (
+                <div className="bg-red-950/80 border border-red-800 text-red-300 p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-red-500" />
+                    <span>Registered Email or Roll Number</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. student@gmail.com or MM-2026-1101"
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Password</span>
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Enter your password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-red-600"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-3.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-red-600/30"
+                >
+                  {authLoading ? "Verifying Credentials..." : "Sign In to Candidate Desk →"}
+                </button>
+              </form>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-neutral-900 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowForgotHelp((v) => !v)}
+                  className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Forgot Password?</span>
+                </button>
+
+                <Link
+                  href="/register"
+                  className="text-neutral-300 hover:text-white font-bold inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-red-500" />
+                  <span>Not Registered? Register Now →</span>
+                </Link>
+              </div>
+
+              {showForgotHelp && (
+                <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4 text-xs text-neutral-300 space-y-1.5">
+                  <p className="font-bold text-amber-400">Password Reset Assistance</p>
+                  <p className="leading-relaxed">
+                    To reset a forgotten password, please contact the MINDMORY Secretariat via the{" "}
+                    <Link href="/contact" className="text-red-400 underline font-semibold">
+                      Contact Helpdesk
+                    </Link>{" "}
+                    or email with your Roll Number and School Name. The Admin can set a new password for your account immediately.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         ) : (
-          /* STEP 2: AUTHENTICATED USER'S OWN CANDIDATE DESK */
           <>
             <div className="bg-neutral-950 border border-neutral-850 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -430,7 +449,6 @@ export default function StudentLoginPage() {
               </Link>
             </div>
 
-            {/* USER'S OWN REGISTERED CANDIDATES LIST */}
             {myCandidates.length > 0 && (
               <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-3">
                 <span className="text-[10px] font-mono text-amber-400 uppercase font-bold tracking-widest block">

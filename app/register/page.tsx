@@ -263,10 +263,10 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
               <span>Back to Home</span>
             </Link>
             <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight drop-shadow">
-              Student Competition Registration
+              New Student Registration &amp; Account Setup
             </h1>
             <p className="text-xs text-neutral-200 leading-relaxed max-w-2xl drop-shadow">
-              Fill in student details and create your Email &amp; Password to log in and take the online exam.
+              No prior sign-up needed — submitting this form creates your Roll Number, Login Email, and Password automatically.
             </p>
           </div>
         </div>
@@ -308,7 +308,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   </div>
                   <div>
                     <span className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-bold block">
-                      REGISTERED &amp; LOGGED IN • FEE PENDING APPROVAL
+                      ACCOUNT CREATED &amp; LOGGED IN • FEE PENDING APPROVAL
                     </span>
                     <h3 className="text-base font-black text-white">
                       Registration Slip Issued
@@ -372,7 +372,7 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                   <span>Next Step: Fee Verification</span>
                 </div>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Save your Roll Number (<strong className="text-white">{issuedRollNo}</strong>), Email, and Password. Entry fee is <strong className="text-white">PKR {feeAmount}</strong>.
+                  Save your Roll Number (<strong className="text-white">{issuedRollNo}</strong>), Email, and Password for future logins. Entry fee is <strong className="text-white">PKR {feeAmount}</strong>.
                 </p>
 
                 <div className="pt-1 flex flex-wrap items-center gap-3">
@@ -549,32 +549,35 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
 
                 <div>
                   <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-neutral-400" />
-                    <span>Login Email (User ID)</span>
+                    <Mail className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Your Email Address (Creates Login ID)</span>
                   </label>
                   <input
                     type="email"
                     name="schoolEmail"
                     required
-                    placeholder="user@school.com"
+                    placeholder="e.g. student@gmail.com"
                     value={formData.schoolEmail}
                     onChange={handleChange}
                     className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
                   />
+                  <p className="text-[10px] text-neutral-500 mt-1">
+                    Enter any active email — this automatically becomes your Login User ID.
+                  </p>
                 </div>
               </div>
 
               <div>
                 <label className="block text-neutral-300 font-bold mb-1.5 flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Create Password (Required for Login &amp; Exam)</span>
+                  <span>Create a New Password (For Future Logins)</span>
                 </label>
                 <input
                   type="password"
                   name="password"
                   required
                   minLength={6}
-                  placeholder="Create password (minimum 6 characters)"
+                  placeholder="Choose a password (minimum 6 characters)"
                   value={formData.password}
                   onChange={handleChange}
                   className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-red-600"
@@ -617,8 +620,8 @@ Bank Deposit Slip: ${depositSlipName ? `Attached (${depositSlipName})` : "Attach
                 <UserCheck className="w-4 h-4" />
                 <span>
                   {isSubmitting
-                    ? "Saving..."
-                    : "Confirm Registration & Generate Roll Number"}
+                    ? "Creating Account & Saving..."
+                    : "Confirm Registration & Create Account"}
                 </span>
               </button>
             </form>
