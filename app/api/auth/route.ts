@@ -135,7 +135,7 @@ export async function POST(req: Request) {
       res.cookies.set("mindmory_user_session", signToken(userPayload), {
         httpOnly: true,
         path: "/",
-        maxAge: 86400 * 7,
+        
         sameSite: "lax",
       });
       res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });
@@ -242,7 +242,7 @@ export async function POST(req: Request) {
       res.cookies.set("mindmory_user_session", signToken(userPayload), {
         httpOnly: true,
         path: "/",
-        maxAge: 86400 * 7,
+       
         sameSite: "lax",
       });
       res.cookies.set("mindmory_admin_session", "", { path: "/", maxAge: 0 });

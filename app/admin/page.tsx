@@ -34,6 +34,7 @@ import {
   KeyRound,
   LogOut,
   Clock,
+  DatabaseBackup,
 } from "lucide-react";
 
 const categoriesList = [
@@ -184,6 +185,7 @@ export default function AdminPortalPage() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isBackingUp, setIsBackingUp] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
   const [verifyingPin, setVerifyingPin] = useState(false);
@@ -417,6 +419,55 @@ export default function AdminPortalPage() {
       alert("Failed to load live records from database.");
     } finally {
       setTimeout(() => setIsRefreshing(false), 250);
+    }
+  };
+
+  const handleDownloadFullBackup = async () => {
+    setIsBackingUp(true);
+    try {
+      const [studentsRes, resultsRes, settingsRes, realPapersRes, customPapersRes, disciplinesRes] =
+        await Promise.all([
+          fetch("/api/admin/students", { cache: "no-store" }),
+          fetch("/api/results", { cache: "no-store" }),
+          fetch("/api/settings", { cache: "no-store" }),
+          fetch("/api/settings?key=real_exam_papers", { cache: "no-store" }),
+          fetch("/api/settings?key=custom_papers", { cache: "no-store" }),
+          fetch("/api/settings?key=disciplines", { cache: "no-store" }),
+        ]);
+
+      const studentsData = studentsRes.ok ? await studentsRes.json().catch(() => ({})) : {};
+      const resultsData = resultsRes.ok ? await resultsRes.json().catch(() => ({})) : {};
+      const settingsData = settingsRes.ok ? await settingsRes.json().catch(() => ({})) : {};
+      const realPapersData = realPapersRes.ok ? await realPapersRes.json().catch(() => ({})) : {};
+      const customPapersData = customPapersRes.ok ? await customPapersRes.json().catch(() => ({})) : {};
+      const disciplinesData = disciplinesRes.ok ? await disciplinesRes.json().catch(() => ({})) : {};
+
+      const backupPayload = {
+        exportedAt: new Date().toISOString(),
+        source: "MINDMORY National Academic Contest",
+        students: Array.isArray(studentsData) ? studentsData : studentsData?.students || students,
+        results: Array.isArray(resultsData) ? resultsData : resultsData?.results || [],
+        settings: settingsData || {},
+        realExamPapers: realPapersData?.value || realPapersMap,
+        modelPracticePapers: customPapersData?.value || customPapersMap,
+        syllabusDisciplines: disciplinesData?.value || disciplines,
+      };
+
+      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `MINDMORY_Full_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      alert("Failed to generate full database backup. Please try again.");
+    } finally {
+      setIsBackingUp(false);
     }
   };
 
@@ -1190,6 +1241,17 @@ Ans: b`;
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={isBackingUp}
+              onClick={handleDownloadFullBackup}
+              className="px-3.5 py-2 bg-green-950/70 hover:bg-green-900/80 border border-green-700 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-green-300 cursor-pointer disabled:opacity-50"
+              title="Download all students, results, papers, syllabus, and settings as a JSON backup file"
+            >
+              <DatabaseBackup className="w-3.5 h-3.5" />
+              <span>{isBackingUp ? "Exporting..." : "Backup Data (.json)"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={loadMergedStudents}
               className="px-3.5 py-2 bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition text-neutral-300 cursor-pointer"
             >
@@ -1699,7 +1761,6 @@ Ans: b`;
               </div>
             </div>
 
-            {/* Individual Student Progress & Print Report placed cleanly inside Results tab */}
             <StudentProgressViewer />
           </div>
         )}
@@ -2235,7 +2296,7 @@ Ans: b`;
           </div>
         )}
 
-        {/* COLLAPSIBLE OPTIONAL TOOLS (KEEPS MAIN DASHBOARD LIGHT & CLEAN) */}
+        {/* COLLAPSIBLE OPTIONAL TOOLS */}
         <div className="pt-4 border-t border-neutral-900">
           <button
             type="button"
