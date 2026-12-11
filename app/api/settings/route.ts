@@ -156,13 +156,13 @@ export async function POST(req: Request) {
       res.cookies.set("mindmory_admin_session", "authenticated_super_admin", {
         httpOnly: true,
         path: "/",
-        maxAge: 86400,
+        
         sameSite: "lax",
       });
       res.cookies.set("admin_session", "authenticated", {
         httpOnly: false,
         path: "/",
-        maxAge: 86400,
+       
         sameSite: "lax",
       });
       res.cookies.set("mindmory_user_session", "", { path: "/", maxAge: 0 });
@@ -203,13 +203,13 @@ export async function POST(req: Request) {
       res.cookies.set("mindmory_admin_session", "authenticated_super_admin", {
         httpOnly: true,
         path: "/",
-        maxAge: 86400,
+       
         sameSite: "lax",
       });
       res.cookies.set("admin_session", "authenticated", {
         httpOnly: false,
         path: "/",
-        maxAge: 86400,
+     
         sameSite: "lax",
       });
       res.cookies.set("mindmory_user_session", "", { path: "/", maxAge: 0 });
