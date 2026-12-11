@@ -237,7 +237,7 @@ export default function StudentLoginPage() {
       payment_status: targetCand.payment_status || "Approved",
     };
 
-    localStorage.setItem(
+    sessionStorage.setItem(
       "mindmory_current_student",
       JSON.stringify(candidateSession)
     );
